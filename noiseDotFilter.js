@@ -48,7 +48,7 @@ class noiseDotFilter {
         // this.turbulenceDot.setAttribute("baseFrequency", "0.097");
         this.turbulenceDot.setAttribute("baseFrequency", "0.097 0.02");
         this.turbulenceDot.setAttribute("numOctaves", "4");
-        this.turbulenceDot.setAttribute("seed", `${Math.round($fx.rand() * 100)}`);
+        this.turbulenceDot.setAttribute("seed", `${Math.round(Seed.rand() * 100)}`);
         this.turbulenceDot.setAttribute("stitchTiles", "stitch");
         this.turbulenceDot.setAttribute("x", "0%");
         this.turbulenceDot.setAttribute("y", "0%");

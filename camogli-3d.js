@@ -44,13 +44,13 @@ function buildFilledPathSvg(start, end, options = {}) {
 
   return `<path d=\"${d}\" fill=\"${fill}\" stroke=\"none\" opacity=\"${opacity}\" />`;
 }
-import "./fxhash.min.js";
+import "./seed.js";
 import * as THREE from "./vendor/three/three.module.js";
 import { OrbitControls } from "./vendor/three/examples/jsm/controls/OrbitControls.js";
 import * as CANNON from "./vendor/cannon-es/cannon-es.js";
 
 // Match legacy debug runtime randomness: gaussianRand() uses Math.random internally.
-Math.random = $fx.rand;
+Math.random = Seed.rand;
 
 const container = document.getElementById("app");
 const statusNode = document.getElementById("status");
@@ -78,47 +78,31 @@ const searchParams = new URLSearchParams(window.location.search);
 const runtimeConfig = (typeof window !== "undefined" && window.CAMOGLI_RUNTIME_CONFIG)
   ? window.CAMOGLI_RUNTIME_CONFIG
   : {};
-const FXHASH_MODE = searchParams.get("fxhashMode") === "1" || runtimeConfig.fxhashMode === true;
-const FXHASH_AUTO_FINALIZE = FXHASH_MODE
-  && searchParams.get("fxAutoFinalize") !== "0"
-  && runtimeConfig.fxAutoFinalize !== false;
-const FXHASH_CUBE_MIN = 6;
-const FXHASH_CUBE_MAX = 80;
-const FXHASH_DEFAULT_CUBE_COUNT = 30;
+// Release mode renders one final, hash-determined artwork without the studio UI.
+const RELEASE_MODE = searchParams.get("release") === "1" || runtimeConfig.releaseMode === true;
+const RELEASE_AUTO_FINALIZE = RELEASE_MODE
+  && searchParams.get("autoFinalize") !== "0"
+  && runtimeConfig.autoFinalize !== false;
+const CUBE_COUNT_MIN = 6;
+const CUBE_COUNT_MAX = 80;
+const DEFAULT_CUBE_COUNT = 30;
+if (RELEASE_AUTO_FINALIZE) {
+  // Art Blocks waits for $renderPreview() instead of a fixed render delay.
+  window.$useRenderPreview = true;
+}
 const DEBUG_SVG_HATCHING_LAB = searchParams.get("debugSvgHatching") === "1" || searchParams.get("debug") === "svgHatching";
 const DEBUG_EXPORT_HATCH = searchParams.get("debugExportHatch") === "1" || searchParams.get("debug") === "exportHatch";
 const DEBUG_EXPORT_HATCH_LABELS = searchParams.get("debugExportHatchLabels") === "1" || DEBUG_EXPORT_HATCH;
 const DEBUG_EXPORT_HATCH_VERBOSE = searchParams.get("debugExportHatchVerbose") === "1";
 const EXPERIMENTAL_RASTER_SHADOW_EXPORT = searchParams.get("rasterShadowExport") !== "0";
 
-if (FXHASH_MODE && typeof $fx?.params === "function") {
-  $fx.params([
-    {
-      id: "cubeCount",
-      name: "Cube Count",
-      type: "number",
-      default: Number.isFinite(Number(searchParams.get("cubeCount")))
-        ? Number(searchParams.get("cubeCount"))
-        : FXHASH_DEFAULT_CUBE_COUNT,
-      options: {
-        min: FXHASH_CUBE_MIN,
-        max: FXHASH_CUBE_MAX,
-        step: 1,
-      },
-    },
-  ]);
-}
-
 function resolveCubeCount() {
-  const fxParam = FXHASH_MODE && typeof $fx?.getParam === "function"
-    ? Number($fx.getParam("cubeCount"))
-    : Number.NaN;
-  const urlParam = FXHASH_MODE ? Number(searchParams.get("cubeCount")) : Number.NaN;
-  const raw = Number.isFinite(fxParam)
-    ? fxParam
-    : (Number.isFinite(urlParam) ? urlParam : FXHASH_DEFAULT_CUBE_COUNT);
+  const urlValue = RELEASE_MODE ? searchParams.get("cubeCount") : null;
+  // Number(null) is 0, so a missing parameter must not reach Number().
+  const urlParam = urlValue === null ? Number.NaN : Number(urlValue);
+  const raw = Number.isFinite(urlParam) ? urlParam : DEFAULT_CUBE_COUNT;
   const rounded = Math.round(raw);
-  return Math.min(FXHASH_CUBE_MAX, Math.max(FXHASH_CUBE_MIN, rounded));
+  return Math.min(CUBE_COUNT_MAX, Math.max(CUBE_COUNT_MIN, rounded));
 }
 
 function readNumberParam(key, fallback, min = -Infinity, max = Infinity) {
@@ -459,8 +443,8 @@ let spawnedCount = 0;
 let spawnComplete = false;
 let wallsDebugVisible = false;
 const CUBE_COUNT = resolveCubeCount();
-if (FXHASH_MODE && typeof $fx?.features === "function") {
-  $fx.features({
+if (RELEASE_MODE) {
+  Seed.setFeatures({
     "Cube Count": CUBE_COUNT,
   });
 }
@@ -471,6 +455,13 @@ const SPAWN_INSET = 2.05;
 const SPAWN_BASE_Y = 3.2;
 const SPAWN_Y_STEP = 0.2;
 const DROP_DELAY_MS = 110;
+// Release mode advances physics on a fixed step counter instead of wall-clock
+// time, so the settled layout depends only on the hash and not on frame rate,
+// timer jitter or how fast the device renders.
+const RELEASE_FIXED_STEP = 1 / 60;
+const RELEASE_SPAWN_INTERVAL_STEPS = Math.round(DROP_DELAY_MS / 1000 / RELEASE_FIXED_STEP);
+const SIMULATION_TIME_LIMIT_SECONDS = 18;
+let releaseStepCount = 0;
 const VIEW_STORAGE_KEY = "camogli3d.defaultView";
 const FALLBACK_VIEW = {
   camera: { x: 11, y: 9.5, z: 13 },
@@ -667,13 +658,14 @@ function buildScene() {
   spawnedCount = 0;
   spawnComplete = false;
   pendingLayoutRestore = false;
-  fxFinalArtRendered = false;
+  finalArtRendered = false;
 
   makeGround();
   makeContainerWalls();
   setWallDebugVisible(false);
 
-  for (let i = 0; i < CUBE_COUNT; i += 1) {
+  releaseStepCount = 0;
+  for (let i = 0; i < CUBE_COUNT && !RELEASE_MODE; i += 1) {
     const timeoutId = window.setTimeout(() => {
       makeCube(i);
       spawnedCount += 1;
@@ -690,14 +682,14 @@ function buildScene() {
   simulationStartedAt = performance.now();
   renderLivePaperOverlay();
   freezeTimeoutId = window.setTimeout(() => {
-    if (!freezeFrame) {
+    if (!freezeFrame && !RELEASE_MODE) {
       freezeFrame = true;
       setWallsVisible(false);
       updateStatus("Frozen frame", "Time limit reached; composition locked.");
       renderer.render(scene, camera);
-      finalizeFxhashArtwork("time limit");
+      finalizeReleaseArtwork("time limit");
     }
-  }, 18000);
+  }, SIMULATION_TIME_LIMIT_SECONDS * 1000);
   updateStatus("Running physics", `${CUBE_COUNT} cubes still moving.`);
 }
 
@@ -924,6 +916,19 @@ function stepPhysics(deltaSeconds) {
   syncBodies();
 }
 
+// One deterministic simulation tick: release the cubes that are due at this
+// step, then advance the world by exactly one fixed step.
+function stepReleasePhysics() {
+  while (spawnedCount < CUBE_COUNT && releaseStepCount >= spawnedCount * RELEASE_SPAWN_INTERVAL_STEPS) {
+    makeCube(spawnedCount);
+    spawnedCount += 1;
+  }
+  spawnComplete = spawnedCount >= CUBE_COUNT;
+  world.step(RELEASE_FIXED_STEP);
+  syncBodies();
+  releaseStepCount += 1;
+}
+
 function clamp01(value) {
   return Math.min(1, Math.max(0, value));
 }
@@ -1141,7 +1146,7 @@ function profileBinIndexFromBrightness(brightness) {
 }
 
 function readExportBrightnessProfileFromStorage() {
-  if (typeof window === "undefined" || !window.localStorage) {
+  if (RELEASE_MODE || typeof window === "undefined" || !window.localStorage) {
     return null;
   }
   try {
@@ -5336,6 +5341,9 @@ function buildShadowData(width, height) {
 const PAPER_BG_PRESET_STORAGE_KEY = "paperBackgroundDebugPreset.v1";
 
 function readPaperBackgroundPresetFromStorage() {
+  if (RELEASE_MODE) {
+    return null;
+  }
   try {
     const raw = window.localStorage.getItem(PAPER_BG_PRESET_STORAGE_KEY);
     if (!raw) return null;
@@ -5569,10 +5577,10 @@ function downloadTextAsFile(text, filename, mimeType) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1200);
 }
 
-let fxFinalArtRendered = false;
+let finalArtRendered = false;
 
-function finalizeFxhashArtwork(reason = "settled") {
-  if (!FXHASH_AUTO_FINALIZE || fxFinalArtRendered) {
+function finalizeReleaseArtwork(reason = "settled") {
+  if (!RELEASE_AUTO_FINALIZE || finalArtRendered) {
     return;
   }
   try {
@@ -5603,13 +5611,11 @@ function finalizeFxhashArtwork(reason = "settled") {
       statusNode.innerHTML = `<strong>Final artwork ready</strong> - ${reason}; ${data.faces.length} faces, ${data.shadows.length} shadows.`;
     }
 
-    if (typeof $fx?.preview === "function") {
-      $fx.preview();
-    }
+    Seed.renderPreview();
 
-    fxFinalArtRendered = true;
+    finalArtRendered = true;
   } catch (error) {
-    console.error("fxhash finalize failed", error);
+    console.error("Final artwork render failed", error);
     const detail = error instanceof Error ? error.message : String(error);
     updateStatus("Finalize failed", detail);
   }
@@ -5634,7 +5640,7 @@ function exportSceneToSvgNoShadows() {
     const { svg, data } = buildSceneSvgExport();
     window.lastCamogliSvgMarkup = svg;
     window.lastCamogliSvgExport = data;
-    if (!FXHASH_MODE) {
+    if (!RELEASE_MODE) {
       const parsedScene = buildLabSceneFromExportData(data) || parseFacesFromExportedSvg(svg);
       if (parsedScene?.faces?.length) {
         initSvgHatchingLab(stripShadowsFromParsedScene(parsedScene), true);
@@ -5659,7 +5665,7 @@ function exportSceneToSvg() {
     window.lastCamogliSvgMarkup = svg;
     downloadTextAsFile(svg, `camogli-cubes-${timestamp}.svg`, "image/svg+xml;charset=utf-8");
     window.lastCamogliSvgExport = data;
-    if (!FXHASH_MODE) {
+    if (!RELEASE_MODE) {
       const parsedScene = buildLabSceneFromExportData(data) || parseFacesFromExportedSvg(svg);
       if (parsedScene?.faces?.length) {
         initSvgHatchingLab(parsedScene);
@@ -5695,6 +5701,10 @@ function getCurrentView() {
 }
 
 function loadDefaultView() {
+  if (RELEASE_MODE) {
+    // Studio-saved views would make tokens differ between browsers.
+    return FALLBACK_VIEW;
+  }
   try {
     const saved = window.localStorage.getItem(VIEW_STORAGE_KEY);
     if (!saved) {
@@ -5726,10 +5736,15 @@ function animate(now) {
     return;
   }
 
-  const deltaSeconds = Math.min((now - physicsStartedAt) / 1000, 1 / 30);
-  physicsStartedAt = now;
-
-  stepPhysics(deltaSeconds);
+  let deltaSeconds;
+  if (RELEASE_MODE) {
+    deltaSeconds = RELEASE_FIXED_STEP;
+    stepReleasePhysics();
+  } else {
+    deltaSeconds = Math.min((now - physicsStartedAt) / 1000, 1 / 30);
+    physicsStartedAt = now;
+    stepPhysics(deltaSeconds);
+  }
   controls.update();
   renderer.render(scene, camera);
 
@@ -5761,17 +5776,19 @@ function animate(now) {
     setWallDebugVisible(false);
     updateStatus("Frozen frame", "All cubes have settled.");
     renderer.render(scene, camera);
-    finalizeFxhashArtwork("settled");
+    finalizeReleaseArtwork("settled");
     return;
   }
 
-  const elapsedSeconds = (now - simulationStartedAt) / 1000;
-  if (elapsedSeconds > 18) {
+  const elapsedSeconds = RELEASE_MODE
+    ? releaseStepCount * RELEASE_FIXED_STEP
+    : (now - simulationStartedAt) / 1000;
+  if (elapsedSeconds > SIMULATION_TIME_LIMIT_SECONDS) {
     freezeFrame = true;
     setWallDebugVisible(false);
     updateStatus("Frozen frame", "Time limit reached; composition locked.");
     renderer.render(scene, camera);
-    finalizeFxhashArtwork("time limit");
+    finalizeReleaseArtwork("time limit");
     return;
   }
 

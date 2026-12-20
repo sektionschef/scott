@@ -1,10 +1,10 @@
 function getRandomFromInterval(min, max) {
-    return $fx.rand() * (max - min) + min;
+    return Seed.rand() * (max - min) + min;
 }
 
 
 function getRandomFromList(items) {
-    return items[Math.floor($fx.rand() * items.length)];
+    return items[Math.floor(Seed.rand() * items.length)];
 }
 
 
@@ -176,7 +176,7 @@ function createCoordString(p) {
 
 function getRandomIndex(lengthy) {
     let randomIndex = Array.from({ length: lengthy }, (x, i) => i);
-    randomIndex.sort(() => $fx.rand() - 0.5);
+    randomIndex.sort(() => Seed.rand() - 0.5);
     return randomIndex
 }
 

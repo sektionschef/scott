@@ -2,7 +2,7 @@
 
 This repository contains a browser-first generative art codebase with two active runtimes:
 
-1. `index.html` + `index.js`: original 2D SVG stroke system (fxhash-style global scripts).
+1. `index.html` + `index.js`: original 2D SVG stroke system (global scripts).
 2. `camogli-3d.html` + `camogli-3d.js`: modern 3D composition and SVG export studio (ES modules with Three.js + cannon-es).
 
 The goal of this README is fast onboarding for human collaborators and coding agents (for example Claude Code).
@@ -31,7 +31,9 @@ python3 -m http.server 3301
 
 - Plain JavaScript in browser.
 - SVG-heavy rendering and filter composition.
-- Deterministic randomness via fxhash (`$fx.rand`) in main paths.
+- Deterministic randomness via `seed.js` (`Seed.rand`, sfc32 seeded from a 32-byte hex hash, Art Blocks style).
+- Pin a hash locally with `?hash=0x` + 64 hex characters; without it a random hash is generated. If `window.tokenData` exists (as on Art Blocks), its `hash` wins.
+- 3D release mode: `camogli-3d.html?release=1` renders one final artwork per hash on a fixed physics step clock and publishes `window.$features`.
 - No bundler for the main 2D runtime.
 - ES modules + vendor folders for the 3D runtime.
 
@@ -134,7 +136,7 @@ When `TEST == false`, visual stack is:
 - Global scope architecture: many files rely on globals (`svgNode`, `defs`, constants from `index.js`).
 - Script order matters in `index.html`; modules are not imported/exported in 2D runtime.
 - Randomness:
-  - Main flow sets `Math.random = $fx.rand` and seeds `noise` with `$fx.rand()`.
+  - Main flow sets `Math.random = Seed.rand` and seeds `noise` with `Seed.rand()`.
   - Some debug paths use custom seeded PRNG helpers.
 - Geometry assumptions are pixel-space and often depend on `SHORTSIDE`, `RESOLUTIONBOXCOUNT`, `STRIPEHEIGHT`.
 

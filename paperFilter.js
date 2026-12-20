@@ -51,7 +51,7 @@ class paperFilter {
         this.turbulence.setAttribute("baseFrequency", "0.4"); // 0.04
         this.turbulence.setAttribute("numOctaves", "5");
         // this.turbulence.setAttribute("seed", "15");
-        this.turbulence.setAttribute("seed", `${Math.round($fx.rand() * 100)}`);
+        this.turbulence.setAttribute("seed", `${Math.round(Seed.rand() * 100)}`);
         this.turbulence.setAttribute("stitchTiles", "stitch");
         this.turbulence.setAttribute("x", "0%");
         this.turbulence.setAttribute("y", "0%");

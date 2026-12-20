@@ -81,7 +81,7 @@ class paperLightFilter {
         this.turbulenceBig.setAttribute("baseFrequency", "0.003 0.005"); // 0.04
         // this.turbulenceBig.setAttribute("baseFrequency", "0.3 0.5"); // 0.04
         this.turbulenceBig.setAttribute("numOctaves", "3"); // 1-6
-        this.turbulenceBig.setAttribute("seed", `${Math.round($fx.rand() * 100)}`);
+        this.turbulenceBig.setAttribute("seed", `${Math.round(Seed.rand() * 100)}`);
         this.turbulenceBig.setAttribute("stitchTiles", "stitch");
         this.turbulenceBig.setAttribute("x", "0%");
         this.turbulenceBig.setAttribute("y", "0%");
@@ -150,7 +150,7 @@ class paperLightFilter {
         this.turbulenceGrain.setAttribute("type", "fractalNoise");
         this.turbulenceGrain.setAttribute("baseFrequency", "0.9 0.6");
         this.turbulenceGrain.setAttribute("numOctaves", "6");
-        this.turbulenceGrain.setAttribute("seed", `${Math.round($fx.rand() * 100)}`);
+        this.turbulenceGrain.setAttribute("seed", `${Math.round(Seed.rand() * 100)}`);
         this.turbulenceGrain.setAttribute("stitchTiles", "stitch");
         this.turbulenceGrain.setAttribute("x", "0%");
         this.turbulenceGrain.setAttribute("y", "0%");
