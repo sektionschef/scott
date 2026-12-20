@@ -159,8 +159,7 @@ When `TEST == false`, visual stack is:
 
 ## Known Oddities / Legacy Notes
 
-- `pointInPolygon.js` currently exists but is empty; active `pointInPolygon` implementation is in `utilsSVG.js`.
-- Several legacy or archive files remain (`index_bak.js`, `strokeSystem_old.js`, `strokeSplitter copy.js`, etc.).
+- The `pointInPolygon` implementation lives in `utilsSVG.js`.
 - Main runtime uses class names with lowercase starts in places (for example `strokeSystem`, `containedPath`), which is intentional legacy style.
 
 ## How To Verify Changes Quickly

@@ -26,7 +26,7 @@
 ## Important Reality Checks
 
 - `*.test.js` files are browser debug harnesses, not CI unit tests.
-- `pointInPolygon.js` is empty; active implementation is in `utilsSVG.js`.
+- `pointInPolygon` is implemented in `utilsSVG.js`.
 - Main 2D runtime depends on shared globals and script order.
 
 ## Debug URLs (2D)
