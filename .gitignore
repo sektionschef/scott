@@ -1,0 +1,6 @@
+# Local editor and Claude Code settings (machine-specific paths and permissions)
+.claude/settings.local.json
+.vscode/
+
+# Ad-hoc repo snapshot archive
+upload.zip
