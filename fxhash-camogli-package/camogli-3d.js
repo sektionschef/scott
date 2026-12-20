@@ -1,0 +1,3398 @@
+// --- Organic filledPath SVG hatching ---
+
+function buildFilledPathSvg(start, end, options = {}) {
+  // Options: {jitter, bend, width, color, strokeWidth, fill, opacity}
+  // Defaults are chosen to match filledPath.js
+  const jitter = options.jitter !== undefined ? options.jitter : getRandomFromInterval(0.3, 0.7);
+  const bend = options.bend !== undefined ? options.bend : getRandomFromInterval(-0.05, 0.05);
+  const distanceWidth = options.width !== undefined ? options.width : 1.3; // match filledPath.js default
+  const color = options.color || "#333";
+  const fill = options.fill || color;
+  const opacity = options.opacity !== undefined ? options.opacity : 1;
+
+  let s = {...start};
+  let e = {...end};
+  const angleRadians = angleBetweenPoints(s, e);
+  const vectorMagnitude = vectorLength(vectorSub(s, e));
+  s = jitterPoint(s, jitter);
+  e = jitterPoint(e, jitter);
+
+  // Swingspitz profile (dynamic width ribbon)
+  const A = vectorAdd(s, vectorFromAngle(angleRadians - Math.PI * 0.70, distanceWidth));
+  const B = vectorAdd(e, vectorFromAngle(angleRadians + Math.PI * 1.1, distanceWidth));
+  const C = vectorAdd(e, vectorFromAngle(angleRadians - Math.PI * 1.1, distanceWidth));
+  const D = vectorAdd(s, vectorFromAngle(angleRadians + Math.PI * 0.80, distanceWidth));
+
+  const cAB = vectorAdd(A, vectorFromAngle(angleRadians - Math.PI * (bend + gaussianRandAdj(0, 0.00)), vectorMagnitude / 6));
+  const cBA = vectorAdd(B, vectorFromAngle(angleRadians - Math.PI + Math.PI * (bend + gaussianRandAdj(0, 0.00)), vectorMagnitude / 6));
+  const cCD = vectorAdd(C, vectorFromAngle(angleRadians - Math.PI + Math.PI * (bend + gaussianRandAdj(0, 0.0)), vectorMagnitude / 6));
+  const cDC = vectorAdd(D, vectorFromAngle(angleRadians - Math.PI * (bend + gaussianRandAdj(0, 0.0)), vectorMagnitude / 6));
+  const cBC = vectorAdd(B, vectorFromAngle(angleRadians - Math.PI * 0.04, 1));
+  const cCB = vectorAdd(C, vectorFromAngle(angleRadians + Math.PI * 0.04, 1));
+  const cDA = vectorAdd(D, vectorFromAngle(angleRadians - Math.PI * 0.82, 1));
+  const cAD = vectorAdd(A, vectorFromAngle(angleRadians + Math.PI * 0.82, 1));
+
+  // SVG path string for closed ribbon
+  const d = `M${A.x.toFixed(2)} ${A.y.toFixed(2)}
+    C${cAB.x.toFixed(2)} ${cAB.y.toFixed(2)},${cBA.x.toFixed(2)} ${cBA.y.toFixed(2)},${B.x.toFixed(2)} ${B.y.toFixed(2)}
+    C${cBC.x.toFixed(2)} ${cBC.y.toFixed(2)},${cCB.x.toFixed(2)} ${cCB.y.toFixed(2)},${C.x.toFixed(2)} ${C.y.toFixed(2)}
+    C${cCD.x.toFixed(2)} ${cCD.y.toFixed(2)},${cDC.x.toFixed(2)} ${cDC.y.toFixed(2)},${D.x.toFixed(2)} ${D.y.toFixed(2)}
+    C${cDA.x.toFixed(2)} ${cDA.y.toFixed(2)},${cAD.x.toFixed(2)} ${cAD.y.toFixed(2)},${A.x.toFixed(2)} ${A.y.toFixed(2)} Z`;
+
+  return `<path d=\"${d}\" fill=\"${fill}\" stroke=\"none\" opacity=\"${opacity}\" />`;
+}
+import "./fxhash.min.js";
+import * as THREE from "./vendor/three/three.module.js";
+import { OrbitControls } from "./vendor/three/examples/jsm/controls/OrbitControls.js";
+import * as CANNON from "./vendor/cannon-es/cannon-es.js";
+
+// Match legacy debug runtime randomness: gaussianRand() uses Math.random internally.
+Math.random = $fx.rand;
+
+const container = document.getElementById("app");
+const statusNode = document.getElementById("status");
+const resetButton = document.getElementById("resetButton");
+const focusButton = document.getElementById("focusButton");
+const saveViewButton = document.getElementById("saveViewButton");
+const toggleWallsButton = document.getElementById("toggleWallsButton");
+const exportSvgButton = document.getElementById("exportSvgButton");
+const exportGrayscaleSvgButton = document.getElementById("exportGrayscaleSvgButton");
+const saveLayoutButton = document.getElementById("saveLayoutButton");
+const restoreLayoutButton = document.getElementById("restoreLayoutButton");
+const shadowDeltaInput = document.getElementById("shadowDeltaInput");
+const shadowMinCompInput = document.getElementById("shadowMinCompInput");
+const shadowSimplifyFloorInput = document.getElementById("shadowSimplifyFloorInput");
+const shadowSimplifyCubeInput = document.getElementById("shadowSimplifyCubeInput");
+const shadowRasterToggle = document.getElementById("shadowRasterToggle");
+const shadowDebugFillToggle = document.getElementById("shadowDebugFillToggle");
+const searchParams = new URLSearchParams(window.location.search);
+const runtimeConfig = (typeof window !== "undefined" && window.CAMOGLI_RUNTIME_CONFIG)
+  ? window.CAMOGLI_RUNTIME_CONFIG
+  : {};
+const FXHASH_MODE = searchParams.get("fxhashMode") === "1" || runtimeConfig.fxhashMode === true;
+const FXHASH_AUTO_FINALIZE = FXHASH_MODE
+  && searchParams.get("fxAutoFinalize") !== "0"
+  && runtimeConfig.fxAutoFinalize !== false;
+const FXHASH_CUBE_MIN = 6;
+const FXHASH_CUBE_MAX = 80;
+const FXHASH_DEFAULT_CUBE_COUNT = 30;
+const DEBUG_SVG_HATCHING_LAB = searchParams.get("debugSvgHatching") === "1" || searchParams.get("debug") === "svgHatching";
+const DEBUG_EXPORT_HATCH = searchParams.get("debugExportHatch") === "1" || searchParams.get("debug") === "exportHatch";
+const DEBUG_EXPORT_HATCH_LABELS = searchParams.get("debugExportHatchLabels") === "1" || DEBUG_EXPORT_HATCH;
+const DEBUG_EXPORT_HATCH_VERBOSE = searchParams.get("debugExportHatchVerbose") === "1";
+const EXPERIMENTAL_RASTER_SHADOW_EXPORT = searchParams.get("rasterShadowExport") !== "0";
+
+if (FXHASH_MODE && typeof $fx?.params === "function") {
+  $fx.params([
+    {
+      id: "cubeCount",
+      name: "Cube Count",
+      type: "number",
+      default: Number.isFinite(Number(searchParams.get("cubeCount")))
+        ? Number(searchParams.get("cubeCount"))
+        : FXHASH_DEFAULT_CUBE_COUNT,
+      options: {
+        min: FXHASH_CUBE_MIN,
+        max: FXHASH_CUBE_MAX,
+        step: 1,
+      },
+    },
+  ]);
+}
+
+function resolveCubeCount() {
+  const fxParam = FXHASH_MODE && typeof $fx?.getParam === "function"
+    ? Number($fx.getParam("cubeCount"))
+    : Number.NaN;
+  const urlParam = FXHASH_MODE ? Number(searchParams.get("cubeCount")) : Number.NaN;
+  const raw = Number.isFinite(fxParam)
+    ? fxParam
+    : (Number.isFinite(urlParam) ? urlParam : FXHASH_DEFAULT_CUBE_COUNT);
+  const rounded = Math.round(raw);
+  return Math.min(FXHASH_CUBE_MAX, Math.max(FXHASH_CUBE_MIN, rounded));
+}
+
+function readNumberParam(key, fallback, min = -Infinity, max = Infinity) {
+  const value = Number(searchParams.get(key));
+  if (!Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, value));
+}
+
+const shadowExportSettings = {
+  useRaster: EXPERIMENTAL_RASTER_SHADOW_EXPORT,
+  deltaThreshold: readNumberParam("shadowDelta", 0.028, 0.005, 0.08),
+  minComponentRatio: readNumberParam("shadowMinComp", 0.00012, 0.00002, 0.002),
+  simplifyFloor: readNumberParam("shadowSimplifyFloor", 2.4, 0.5, 8),
+  simplifyCube: readNumberParam("shadowSimplifyCube", 2.2, 0.5, 8),
+  debugFillOverlay: searchParams.get("shadowDebugFill") === "1",
+  debugFloorFill: "#1db55a",
+  debugCubeFill: "#d64040",
+  debugFillOpacity: 0.2,
+};
+
+const SCENE_LAYOUT_STORAGE_KEY = "camogli3d.settledLayout.v1";
+let pendingLayoutRestore = false;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xffffff);
+
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 120);
+camera.position.set(11, 9.5, 13);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+container.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.target.set(0, 1.9, 0);
+controls.minDistance = 5;
+controls.maxDistance = 26;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.update();
+
+// Rembrandt: minimal ambient so shadows go deep
+const ambient = new THREE.AmbientLight(0xffffff, 0.28);
+scene.add(ambient);
+
+// Key light: warm, steep (70°), offset 30° to the left — one face blazing
+const keyLight = new THREE.DirectionalLight(0xffffff, 4.2);
+keyLight.position.set(-5, 18, 6);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.camera.left = -16;
+keyLight.shadow.camera.right = 16;
+keyLight.shadow.camera.top = 16;
+keyLight.shadow.camera.bottom = -16;
+keyLight.shadow.camera.near = 0.5;
+keyLight.shadow.camera.far = 40;
+scene.add(keyLight);
+
+// Fill: very cool, very dim — just enough to reveal shadow-side form
+const fillLight = new THREE.DirectionalLight(0xffffff, 0.18);
+fillLight.position.set(10, 6, -8);
+scene.add(fillLight);
+
+// Rim: faint warm edge light from behind to silhouette the tower
+const rimLight = new THREE.DirectionalLight(0xffffff, 0.32);
+rimLight.position.set(2, 4, -14);
+scene.add(rimLight);
+
+const world = new CANNON.World();
+world.gravity.set(0, -9.82, 0);
+world.broadphase = new CANNON.NaiveBroadphase();
+world.allowSleep = true;
+world.solver.iterations = 12;
+world.defaultContactMaterial.friction = 0.88;
+world.defaultContactMaterial.restitution = 0.01;
+
+const materials = {
+  ground: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.98, metalness: 0.0 }),
+  cube: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 }),
+  cubeDark: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 }),
+  cubeLight: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 }),
+  wall: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.98, metalness: 0.01 }),
+};
+
+const sceneObjects = [];
+const cubeObjects = [];
+const wallMeshes = [];
+const wallOutlineMeshes = [];
+let animationFrameId = 0;
+let settledSeconds = 0;
+let freezeFrame = false;
+let physicsStartedAt = performance.now();
+let simulationStartedAt = performance.now();
+let freezeTimeoutId = 0;
+const spawnTimeoutIds = [];
+let spawnedCount = 0;
+let spawnComplete = false;
+let wallsDebugVisible = false;
+const CUBE_COUNT = resolveCubeCount();
+if (FXHASH_MODE && typeof $fx?.features === "function") {
+  $fx.features({
+    "Cube Count": CUBE_COUNT,
+  });
+}
+const CONTAINER_SIZE = 4.8;
+const WALL_HEIGHT = 11;
+const WALL_THICKNESS = 0.8;
+const SPAWN_INSET = 2.05;
+const SPAWN_BASE_Y = 3.2;
+const SPAWN_Y_STEP = 0.2;
+const DROP_DELAY_MS = 110;
+const VIEW_STORAGE_KEY = "camogli3d.defaultView";
+const FALLBACK_VIEW = {
+  camera: { x: 11, y: 9.5, z: 13 },
+  target: { x: 0, y: 1.5, z: 0.2 },
+};
+const SHADOW_PLANE_Y = 0;
+const CUBE_LOCAL_VERTICES = [
+  new THREE.Vector3(-0.5, -0.5, -0.5),
+  new THREE.Vector3(0.5, -0.5, -0.5),
+  new THREE.Vector3(0.5, 0.5, -0.5),
+  new THREE.Vector3(-0.5, 0.5, -0.5),
+  new THREE.Vector3(-0.5, -0.5, 0.5),
+  new THREE.Vector3(0.5, -0.5, 0.5),
+  new THREE.Vector3(0.5, 0.5, 0.5),
+  new THREE.Vector3(-0.5, 0.5, 0.5),
+];
+const CUBE_FACE_DEFS = [
+  { name: "front", indices: [4, 5, 6, 7], normal: new THREE.Vector3(0, 0, 1) },
+  { name: "back", indices: [1, 0, 3, 2], normal: new THREE.Vector3(0, 0, -1) },
+  { name: "right", indices: [5, 1, 2, 6], normal: new THREE.Vector3(1, 0, 0) },
+  { name: "left", indices: [0, 4, 7, 3], normal: new THREE.Vector3(-1, 0, 0) },
+  { name: "top", indices: [7, 6, 2, 3], normal: new THREE.Vector3(0, 1, 0) },
+  { name: "bottom", indices: [0, 1, 5, 4], normal: new THREE.Vector3(0, -1, 0) },
+];
+const CUBE_EDGE_PAIRS = [
+  [0, 1], [1, 2], [2, 3], [3, 0],
+  [4, 5], [5, 6], [6, 7], [7, 4],
+  [0, 4], [1, 5], [2, 6], [3, 7],
+];
+
+controls.addEventListener("change", () => {
+  renderer.render(scene, camera);
+});
+
+function disposeObject(object) {
+  scene.remove(object.mesh);
+  world.removeBody(object.body);
+  if (object.mesh.geometry) {
+    object.mesh.geometry.dispose();
+  }
+}
+
+function makeGround() {
+  const groundShape = new CANNON.Box(new CANNON.Vec3(14, 0.5, 14));
+  const groundBody = new CANNON.Body({ mass: 0, material: new CANNON.Material("ground") });
+  groundBody.addShape(groundShape);
+  groundBody.position.set(0, -0.5, 0);
+  world.addBody(groundBody);
+
+  const groundMesh = new THREE.Mesh(new THREE.BoxGeometry(28, 1, 28), materials.ground);
+  groundMesh.receiveShadow = true;
+  groundMesh.position.copy(groundBody.position);
+  scene.add(groundMesh);
+  sceneObjects.push({ body: groundBody, mesh: groundMesh });
+
+  const grid = new THREE.GridHelper(28, 28, 0xffffff, 0xffffff);
+  grid.position.y = 0.01;
+  grid.material.opacity = 0.05;
+  grid.material.transparent = true;
+  scene.add(grid);
+  sceneObjects.push({ body: null, mesh: grid });
+
+  return { groundBody, groundMesh };
+}
+
+function addStaticBox(size, position, material) {
+  const body = new CANNON.Body({ mass: 0, material: new CANNON.Material("wall") });
+  body.addShape(new CANNON.Box(new CANNON.Vec3(size.x / 2, size.y / 2, size.z / 2)));
+  body.position.set(position.x, position.y, position.z);
+  world.addBody(body);
+
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), material);
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
+  mesh.position.copy(body.position);
+  mesh.visible = false;
+  scene.add(mesh);
+  sceneObjects.push({ body, mesh });
+  wallMeshes.push(mesh);
+
+  const edgeGeom = new THREE.EdgesGeometry(new THREE.BoxGeometry(size.x, size.y, size.z));
+  const edgeMat = new THREE.LineBasicMaterial({ color: 0xf6d7a3, transparent: true, opacity: 0.65 });
+  const outline = new THREE.LineSegments(edgeGeom, edgeMat);
+  outline.position.copy(body.position);
+  outline.visible = false;
+  scene.add(outline);
+  sceneObjects.push({ body: null, mesh: outline });
+  wallOutlineMeshes.push(outline);
+}
+
+function setWallsVisible(visible) {
+  for (const mesh of wallMeshes) {
+    mesh.visible = visible;
+  }
+}
+
+function setWallDebugVisible(visible) {
+  wallsDebugVisible = visible;
+  setWallsVisible(false);
+  for (const outline of wallOutlineMeshes) {
+    outline.visible = visible;
+  }
+  if (toggleWallsButton) {
+    toggleWallsButton.textContent = visible ? "Hide outlines" : "Show outlines";
+  }
+  renderer.render(scene, camera);
+}
+
+function makeContainerWalls() {
+  const half = CONTAINER_SIZE / 2;
+  const y = WALL_HEIGHT / 2;
+
+  addStaticBox(
+    { x: CONTAINER_SIZE + WALL_THICKNESS * 2, y: WALL_HEIGHT, z: WALL_THICKNESS },
+    { x: 0, y, z: half + WALL_THICKNESS / 2 },
+    materials.wall
+  );
+  addStaticBox(
+    { x: CONTAINER_SIZE + WALL_THICKNESS * 2, y: WALL_HEIGHT, z: WALL_THICKNESS },
+    { x: 0, y, z: -half - WALL_THICKNESS / 2 },
+    materials.wall
+  );
+  addStaticBox(
+    { x: WALL_THICKNESS, y: WALL_HEIGHT, z: CONTAINER_SIZE },
+    { x: half + WALL_THICKNESS / 2, y, z: 0 },
+    materials.wall
+  );
+  addStaticBox(
+    { x: WALL_THICKNESS, y: WALL_HEIGHT, z: CONTAINER_SIZE },
+    { x: -half - WALL_THICKNESS / 2, y, z: 0 },
+    materials.wall
+  );
+}
+
+function makeCube(index) {
+  const edge = 0.84 + ((index % 3) * 0.1);
+  const spawnHalf = Math.max(0.34, (CONTAINER_SIZE / 2) - SPAWN_INSET);
+  const ringAngle = index * 2.399963229728653;
+  const ringRadius = ((index % 5) / 4) * spawnHalf;
+  const body = new CANNON.Body({ mass: 1.4, material: new CANNON.Material("cube") });
+  body.addShape(new CANNON.Box(new CANNON.Vec3(edge / 2, edge / 2, edge / 2)));
+  body.position.set(
+    Math.cos(ringAngle) * ringRadius,
+    SPAWN_BASE_Y + index * SPAWN_Y_STEP,
+    Math.sin(ringAngle) * ringRadius
+  );
+  body.quaternion.setFromEuler(
+    (Math.random() - 0.5) * Math.PI * 0.05,
+    Math.random() * Math.PI * 2,
+    (Math.random() - 0.5) * Math.PI * 0.05
+  );
+  body.linearDamping = 0.34;
+  body.angularDamping = 0.48;
+  body.allowSleep = true;
+  body.sleepSpeedLimit = 0.18;
+  body.sleepTimeLimit = 0.55;
+  body.sleep();
+  body.wakeUp();
+  world.addBody(body);
+
+  const palette = [materials.cube, materials.cubeDark, materials.cubeLight];
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(edge, edge, edge),
+    palette[index % palette.length]
+  );
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+
+  cubeObjects.push({ body, mesh, edge });
+  sceneObjects.push({ body, mesh });
+}
+
+function buildScene() {
+  window.clearTimeout(freezeTimeoutId);
+  while (spawnTimeoutIds.length > 0) {
+    window.clearTimeout(spawnTimeoutIds.pop());
+  }
+  for (let i = 0; i < sceneObjects.length; i += 1) {
+    const object = sceneObjects[i];
+    scene.remove(object.mesh);
+    if (object.body) {
+      world.removeBody(object.body);
+    }
+    if (object.mesh.geometry) {
+      object.mesh.geometry.dispose();
+    }
+  }
+  sceneObjects.length = 0;
+  cubeObjects.length = 0;
+  wallMeshes.length = 0;
+  wallOutlineMeshes.length = 0;
+  spawnedCount = 0;
+  spawnComplete = false;
+  pendingLayoutRestore = false;
+  fxFinalArtRendered = false;
+
+  makeGround();
+  makeContainerWalls();
+  setWallDebugVisible(false);
+
+  for (let i = 0; i < CUBE_COUNT; i += 1) {
+    const timeoutId = window.setTimeout(() => {
+      makeCube(i);
+      spawnedCount += 1;
+      if (spawnedCount >= CUBE_COUNT) {
+        spawnComplete = true;
+      }
+    }, i * DROP_DELAY_MS);
+    spawnTimeoutIds.push(timeoutId);
+  }
+
+  settledSeconds = 0;
+  freezeFrame = false;
+  physicsStartedAt = performance.now();
+  simulationStartedAt = performance.now();
+  freezeTimeoutId = window.setTimeout(() => {
+    if (!freezeFrame) {
+      freezeFrame = true;
+      setWallsVisible(false);
+      updateStatus("Frozen frame", "Time limit reached; composition locked.");
+      renderer.render(scene, camera);
+      finalizeFxhashArtwork("time limit");
+    }
+  }, 18000);
+  updateStatus("Running physics", `${CUBE_COUNT} cubes still moving.`);
+}
+
+function updateStatus(state, detail) {
+  if (!statusNode) return;
+  statusNode.innerHTML = `<strong>${state}</strong>${detail ? ` - ${detail}` : ""}`;
+}
+
+function syncShadowSettingsFromUi() {
+  if (shadowRasterToggle) {
+    shadowExportSettings.useRaster = Boolean(shadowRasterToggle.checked);
+  }
+  if (shadowDeltaInput) {
+    const value = Number(shadowDeltaInput.value);
+    if (Number.isFinite(value)) {
+      shadowExportSettings.deltaThreshold = Math.min(0.08, Math.max(0.005, value));
+    }
+  }
+  if (shadowMinCompInput) {
+    const value = Number(shadowMinCompInput.value);
+    if (Number.isFinite(value)) {
+      shadowExportSettings.minComponentRatio = Math.min(0.002, Math.max(0.00002, value));
+    }
+  }
+  if (shadowSimplifyFloorInput) {
+    const value = Number(shadowSimplifyFloorInput.value);
+    if (Number.isFinite(value)) {
+      shadowExportSettings.simplifyFloor = Math.min(8, Math.max(0.5, value));
+    }
+  }
+  if (shadowSimplifyCubeInput) {
+    const value = Number(shadowSimplifyCubeInput.value);
+    if (Number.isFinite(value)) {
+      shadowExportSettings.simplifyCube = Math.min(8, Math.max(0.5, value));
+    }
+  }
+  if (shadowDebugFillToggle) {
+    shadowExportSettings.debugFillOverlay = Boolean(shadowDebugFillToggle.checked);
+  }
+}
+
+function bindShadowSettingInputs() {
+  if (shadowRasterToggle) {
+    shadowRasterToggle.checked = shadowExportSettings.useRaster;
+    shadowRasterToggle.addEventListener("change", syncShadowSettingsFromUi);
+  }
+  if (shadowDeltaInput) {
+    shadowDeltaInput.value = shadowExportSettings.deltaThreshold.toFixed(3);
+    shadowDeltaInput.addEventListener("change", syncShadowSettingsFromUi);
+  }
+  if (shadowMinCompInput) {
+    shadowMinCompInput.value = shadowExportSettings.minComponentRatio.toFixed(5);
+    shadowMinCompInput.addEventListener("change", syncShadowSettingsFromUi);
+  }
+  if (shadowSimplifyFloorInput) {
+    shadowSimplifyFloorInput.value = shadowExportSettings.simplifyFloor.toFixed(1);
+    shadowSimplifyFloorInput.addEventListener("change", syncShadowSettingsFromUi);
+  }
+  if (shadowSimplifyCubeInput) {
+    shadowSimplifyCubeInput.value = shadowExportSettings.simplifyCube.toFixed(1);
+    shadowSimplifyCubeInput.addEventListener("change", syncShadowSettingsFromUi);
+  }
+  if (shadowDebugFillToggle) {
+    shadowDebugFillToggle.checked = shadowExportSettings.debugFillOverlay;
+    shadowDebugFillToggle.addEventListener("change", syncShadowSettingsFromUi);
+  }
+}
+
+function syncBodies() {
+  for (const object of cubeObjects) {
+    object.mesh.position.copy(object.body.position);
+    object.mesh.quaternion.copy(object.body.quaternion);
+  }
+}
+
+function allCubesSleeping() {
+  if (!spawnComplete || cubeObjects.length < CUBE_COUNT) {
+    return false;
+  }
+  return cubeObjects.every((object) => {
+    const body = object.body;
+    const linearSpeed = body.velocity.lengthSquared();
+    const angularSpeed = body.angularVelocity.lengthSquared();
+    const lowMotion = linearSpeed < 0.025 && angularSpeed < 0.02;
+    return body.sleepState === CANNON.Body.SLEEPING || lowMotion;
+  });
+}
+
+function snapshotCurrentCubeLayout() {
+  return cubeObjects.map((object, index) => ({
+    index,
+    edge: object.edge,
+    position: {
+      x: object.body.position.x,
+      y: object.body.position.y,
+      z: object.body.position.z,
+    },
+    quaternion: {
+      x: object.body.quaternion.x,
+      y: object.body.quaternion.y,
+      z: object.body.quaternion.z,
+      w: object.body.quaternion.w,
+    },
+  }));
+}
+
+function saveSettledLayout() {
+  if (cubeObjects.length < CUBE_COUNT) {
+    updateStatus("Save blocked", `Wait for full spawn (${cubeObjects.length}/${CUBE_COUNT}).`);
+    return;
+  }
+  try {
+    const payload = {
+      savedAt: new Date().toISOString(),
+      view: getCurrentView(),
+      cubes: snapshotCurrentCubeLayout(),
+    };
+    window.localStorage.setItem(SCENE_LAYOUT_STORAGE_KEY, JSON.stringify(payload));
+    updateStatus("Layout saved", `${payload.cubes.length} cubes stored for restore.`);
+  } catch (_error) {
+    updateStatus("Save failed", "Could not write layout to local storage.");
+  }
+}
+
+function applySettledLayout(layoutPayload) {
+  if (!layoutPayload?.cubes || cubeObjects.length < CUBE_COUNT) {
+    return false;
+  }
+  const cubes = layoutPayload.cubes;
+  if (!Array.isArray(cubes) || cubes.length !== cubeObjects.length) {
+    return false;
+  }
+  for (let i = 0; i < cubeObjects.length; i += 1) {
+    const object = cubeObjects[i];
+    const saved = cubes[i];
+    if (!saved?.position || !saved?.quaternion) {
+      return false;
+    }
+    object.body.position.set(saved.position.x, saved.position.y, saved.position.z);
+    object.body.quaternion.set(saved.quaternion.x, saved.quaternion.y, saved.quaternion.z, saved.quaternion.w);
+    object.body.velocity.set(0, 0, 0);
+    object.body.angularVelocity.set(0, 0, 0);
+    object.body.sleep();
+    object.mesh.position.copy(object.body.position);
+    object.mesh.quaternion.copy(object.body.quaternion);
+  }
+  if (layoutPayload.view) {
+    applyView(layoutPayload.view);
+  }
+  settledSeconds = 2;
+  freezeFrame = true;
+  setWallDebugVisible(false);
+  renderer.render(scene, camera);
+  return true;
+}
+
+function restoreSettledLayout() {
+  let payload = null;
+  try {
+    const raw = window.localStorage.getItem(SCENE_LAYOUT_STORAGE_KEY);
+    payload = raw ? JSON.parse(raw) : null;
+  } catch (_error) {
+    payload = null;
+  }
+  if (!payload) {
+    updateStatus("No saved layout", "Save a settled layout first.");
+    return;
+  }
+  if (cubeObjects.length < CUBE_COUNT || !spawnComplete) {
+    pendingLayoutRestore = true;
+    updateStatus("Restore queued", "Will apply layout once all cubes are spawned.");
+    return;
+  }
+  const ok = applySettledLayout(payload);
+  if (ok) {
+    pendingLayoutRestore = false;
+    updateStatus("Layout restored", "Scene frozen; tweak params and export variants.");
+  } else {
+    updateStatus("Restore failed", "Saved layout is incompatible with current scene.");
+  }
+}
+
+function stepPhysics(deltaSeconds) {
+  world.step(1 / 60, deltaSeconds, 3);
+  syncBodies();
+}
+
+function clamp01(value) {
+  return Math.min(1, Math.max(0, value));
+}
+
+function projectWorldToSvg(point, width, height) {
+  const ndc = point.clone().project(camera);
+  return {
+    x: (ndc.x * 0.5 + 0.5) * width,
+    y: (-ndc.y * 0.5 + 0.5) * height,
+    z: ndc.z,
+  };
+}
+
+function pointsToSvgString(points) {
+  return points.map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(" ");
+}
+
+function isFiniteScreenPoint(point) {
+  return Number.isFinite(point?.x) && Number.isFinite(point?.y);
+}
+
+function sanitizeScreenPolygon(screenPoints) {
+  if (!Array.isArray(screenPoints)) {
+    return null;
+  }
+
+  const sanitized = [];
+  for (const point of screenPoints) {
+    if (!isFiniteScreenPoint(point)) {
+      continue;
+    }
+
+    const previous = sanitized[sanitized.length - 1];
+    if (previous && Math.abs(previous.x - point.x) < 0.001 && Math.abs(previous.y - point.y) < 0.001) {
+      continue;
+    }
+
+    sanitized.push({ x: point.x, y: point.y });
+  }
+
+  while (sanitized.length >= 2) {
+    const first = sanitized[0];
+    const last = sanitized[sanitized.length - 1];
+    if (Math.abs(first.x - last.x) >= 0.001 || Math.abs(first.y - last.y) >= 0.001) {
+      break;
+    }
+    sanitized.pop();
+  }
+
+  if (sanitized.length < 3 || polygonArea(sanitized) < 0.5) {
+    return null;
+  }
+
+  return sanitized;
+}
+
+function escapeXml(text) {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
+}
+
+function averagePoint(points) {
+  const result = new THREE.Vector3();
+  for (const point of points) {
+    result.add(point);
+  }
+  return result.multiplyScalar(1 / points.length);
+}
+
+function hasClearSightToPoint(targetPoint, mesh, meshes) {
+  const cameraPos = camera.position.clone();
+  const direction = targetPoint.clone().sub(cameraPos);
+  const distance = direction.length();
+  if (distance < 0.0001) {
+    return false;
+  }
+  const raycaster = new THREE.Raycaster(cameraPos, direction.normalize(), 0.001, Math.max(0.001, distance - 0.003));
+  const hits = raycaster.intersectObjects(meshes, false);
+  return hits.length === 0 || hits[0].object === mesh;
+}
+
+function buildFaceSamplePoints(worldFace, faceCenter) {
+  const samples = [faceCenter.clone()];
+
+  // Pull corner and edge samples slightly toward the center so rays do not fail on exact edges.
+  for (let i = 0; i < worldFace.length; i += 1) {
+    const a = worldFace[i];
+    const b = worldFace[(i + 1) % worldFace.length];
+    const cornerSample = a.clone().lerp(faceCenter, 0.16);
+    const edgeMid = a.clone().add(b).multiplyScalar(0.5).lerp(faceCenter, 0.12);
+    samples.push(cornerSample, edgeMid);
+  }
+
+  return samples;
+}
+
+function isFaceVisibleFromCamera(worldFace, faceCenter, mesh, meshes) {
+  const samples = buildFaceSamplePoints(worldFace, faceCenter);
+  for (const sample of samples) {
+    if (hasClearSightToPoint(sample, mesh, meshes)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function sampleLightVisibility(point, lightPosition, mesh, meshes, normal) {
+  const bias = normal.clone().multiplyScalar(0.012);
+  const origin = point.clone().add(bias);
+  const toLight = lightPosition.clone().sub(origin);
+  const maxDistance = toLight.length();
+  if (maxDistance < 0.0001) {
+    return 1;
+  }
+
+  const raycaster = new THREE.Raycaster(origin, toLight.normalize(), 0.001, Math.max(0.001, maxDistance - 0.004));
+  const hits = raycaster.intersectObjects(meshes, false);
+  if (hits.length === 0) return 1;
+
+  for (const hit of hits) {
+    // Ignore near-self intersections caused by sampling from the receiver face itself.
+    if (hit.object === mesh && hit.distance < 0.04) {
+      continue;
+    }
+    if (hit.object === mesh) {
+      return 1;
+    }
+    return 0;
+  }
+
+  return 1;
+}
+
+function faceLightVisibility(worldFace, faceCenter, worldNormal, mesh, meshes, lightPosition) {
+  const samples = buildFaceSamplePoints(worldFace, faceCenter);
+  let visibleCount = 0;
+  for (const sample of samples) {
+    visibleCount += sampleLightVisibility(sample, lightPosition, mesh, meshes, worldNormal);
+  }
+  return visibleCount / samples.length;
+}
+
+function computeFaceBrightness(worldNormal, faceCenter, lightVisibilities) {
+  const n = worldNormal.clone().normalize();
+  const keyDir = keyLight.position.clone().sub(faceCenter).normalize();
+  const fillDir = fillLight.position.clone().sub(faceCenter).normalize();
+  const rimDir = rimLight.position.clone().sub(faceCenter).normalize();
+  const keyVisibility = lightVisibilities?.key ?? 1;
+  const fillVisibility = lightVisibilities?.fill ?? 1;
+  const rimVisibility = lightVisibilities?.rim ?? 1;
+
+  const ambientTerm = 0.15 * ambient.intensity;
+  const keyTerm = Math.max(0, n.dot(keyDir)) * keyLight.intensity * 0.62 * keyVisibility;
+  const fillTerm = Math.max(0, n.dot(fillDir)) * fillLight.intensity * 0.72 * fillVisibility;
+  const rimTerm = Math.max(0, n.dot(rimDir)) * rimLight.intensity * 0.56 * rimVisibility;
+
+  return clamp01((ambientTerm + keyTerm + fillTerm + rimTerm) / 2.75);
+}
+
+function brightnessToHatchId(brightness) {
+  if (brightness >= 0.8) return "hatchBright";
+  if (brightness >= 0.63) return "hatchLight";
+  if (brightness >= 0.45) return "hatchMid";
+  if (brightness >= 0.28) return "hatchDark";
+  return "hatchDeep";
+}
+
+function grayHexFromTone(tone) {
+  const value = Math.round(clamp01(tone) * 255);
+  const hex = value.toString(16).padStart(2, "0");
+  return `#${hex}${hex}${hex}`;
+}
+
+function faceToneFromLight(face) {
+  // Keep global tone mostly driven by shading; localized cast shadows are added as overlays.
+  return clamp01(0.3 + face.brightness * 0.68 - face.shadowStrength * 0.1);
+}
+
+function polygonBounds(points) {
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+  return {
+    x: Math.min(...xs),
+    y: Math.min(...ys),
+    width: Math.max(...xs) - Math.min(...xs),
+    height: Math.max(...ys) - Math.min(...ys),
+  };
+}
+
+function studioDefaultHatchMode(brightness) {
+  if (brightness <= 0.1) return "none";
+  return brightness > 0.5 ? "cross" : "single";
+}
+
+function studioDefaultSpacingForBrightness(brightness) {
+  if (brightness <= 0.1) return 2.0;
+  if (brightness <= 0.2) return 2.0;
+  if (brightness <= 0.3) return 1.8;
+  if (brightness <= 0.4) return 1.6;
+  if (brightness <= 0.5) return 1.4;
+  if (brightness <= 0.6) return 1.2;
+  if (brightness <= 0.7) return 1.0;
+  if (brightness <= 0.8) return 0.8;
+  if (brightness <= 0.91) return 0.9;
+  return 0.5;
+}
+
+function faceStudioBrightness(face) {
+  // Use perceived face tone + cast shadow to avoid under-hatching bright-but-occluded faces.
+  const toneDarkness = 1 - clamp01(faceToneFromLight(face));
+  const shadowBoost = clamp01(face.shadowStrength || 0) * 0.32;
+  return clamp01(toneDarkness + shadowBoost);
+}
+
+function buildFaceBrightnessNormalization(faces) {
+  const values = (faces || [])
+    .map((face) => faceStudioBrightness(face))
+    .filter((value) => Number.isFinite(value));
+  if (values.length === 0) {
+    return {
+      min: 0,
+      max: 1,
+      range: 1,
+      enabled: false,
+    };
+  }
+  let min = values[0];
+  let max = values[0];
+  for (let index = 1; index < values.length; index += 1) {
+    const value = values[index];
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  const range = max - min;
+  return {
+    min,
+    max,
+    range,
+    enabled: range > 1e-5,
+  };
+}
+
+function normalizeFaceBrightness(value, normalization) {
+  const clamped = clamp01(value);
+  if (!normalization?.enabled) {
+    return clamped;
+  }
+  return clamp01((clamped - normalization.min) / normalization.range);
+}
+
+const SVG_EXPORT_STUDIO_DEFAULT_GLOBALS = {
+  hatchWidth: 1.0,
+  hatchJitter: 1.5,
+  hatchBend: -0.05,
+  hatchEdgeInset: null,
+  hatchTrimRatio: 0.42,
+  hatchMinVisible: 4,
+  circleRadius: 0.5,
+  circleJitter: 1.0,
+};
+
+const SVG_EXPORT_STUDIO_CASE_GLOBALS = {
+  hatchWidth: 1.0,
+  hatchJitter: 1.5,
+  hatchBend: -0.05,
+  circleRadius: 0.5,
+  circleJitter: 1.0,
+};
+
+function sanitizeStudioParamValue(value, fallback, min = null, max = null) {
+  if (!Number.isFinite(value)) {
+    return fallback;
+  }
+  if (min !== null && value < min) {
+    return min;
+  }
+  if (max !== null && value > max) {
+    return max;
+  }
+  return value;
+}
+
+function parseStudioGlobalsFromUrl(search) {
+  const globals = { ...SVG_EXPORT_STUDIO_DEFAULT_GLOBALS };
+
+  const direct = {
+    hatchWidth: Number(search.get("hatchWidth")),
+    hatchJitter: Number(search.get("hatchJitter")),
+    hatchBend: Number(search.get("hatchBend")),
+    hatchTrimRatio: Number(search.get("hatchTrimRatio")),
+    hatchMinVisible: Number(search.get("hatchMinVisible")),
+    circleRadius: Number(search.get("circleRadius")),
+    circleJitter: Number(search.get("circleJitter")),
+    hatchEdgeInset: search.get("hatchEdgeInset") === null ? null : Number(search.get("hatchEdgeInset")),
+  };
+
+  globals.hatchWidth = sanitizeStudioParamValue(direct.hatchWidth, globals.hatchWidth, 0.2, 3);
+  globals.hatchJitter = sanitizeStudioParamValue(direct.hatchJitter, globals.hatchJitter, 0, 2);
+  globals.hatchBend = sanitizeStudioParamValue(direct.hatchBend, globals.hatchBend, -0.4, 0.4);
+  globals.hatchTrimRatio = sanitizeStudioParamValue(direct.hatchTrimRatio, globals.hatchTrimRatio, 0, 0.9);
+  globals.hatchMinVisible = sanitizeStudioParamValue(direct.hatchMinVisible, globals.hatchMinVisible, 0, 50);
+  globals.circleRadius = sanitizeStudioParamValue(direct.circleRadius, globals.circleRadius, 0.1, 3);
+  globals.circleJitter = sanitizeStudioParamValue(direct.circleJitter, globals.circleJitter, 0, 1);
+  globals.hatchEdgeInset = direct.hatchEdgeInset === null
+    ? globals.hatchEdgeInset
+    : sanitizeStudioParamValue(direct.hatchEdgeInset, globals.hatchEdgeInset ?? 2, 0, 50);
+
+  const studioPayload = search.get("studio");
+  if (studioPayload) {
+    try {
+      const normalized = studioPayload.replaceAll("-", "+").replaceAll("_", "/");
+      const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+      const decoded = atob(padded);
+      const payload = JSON.parse(decoded);
+      const version = Number(payload?.v);
+      const group = Array.isArray(payload?.g) ? payload.g : null;
+
+      if (group && version >= 4) {
+        globals.hatchWidth = sanitizeStudioParamValue(Number(group[0]), globals.hatchWidth, 0.2, 3);
+        globals.hatchJitter = sanitizeStudioParamValue(Number(group[1]), globals.hatchJitter, 0, 2);
+        globals.hatchBend = sanitizeStudioParamValue(Number(group[2]), globals.hatchBend, -0.4, 0.4);
+        globals.hatchEdgeInset = group[3] === null
+          ? null
+          : sanitizeStudioParamValue(Number(group[3]), globals.hatchEdgeInset ?? 2, 0, 50);
+        globals.hatchTrimRatio = sanitizeStudioParamValue(Number(group[4]), globals.hatchTrimRatio, 0, 0.9);
+        globals.hatchMinVisible = sanitizeStudioParamValue(Number(group[5]), globals.hatchMinVisible, 0, 50);
+        globals.circleRadius = sanitizeStudioParamValue(Number(group[7]), globals.circleRadius, 0.1, 3);
+        globals.circleJitter = sanitizeStudioParamValue(Number(group[8]), globals.circleJitter, 0, 1);
+      } else if (group && version === 3) {
+        globals.hatchWidth = sanitizeStudioParamValue(Number(group[0]), globals.hatchWidth, 0.2, 3);
+        globals.hatchJitter = sanitizeStudioParamValue(Number(group[1]), globals.hatchJitter, 0, 2);
+        globals.hatchBend = sanitizeStudioParamValue(Number(group[2]), globals.hatchBend, -0.4, 0.4);
+        globals.hatchEdgeInset = group[3] === null
+          ? null
+          : sanitizeStudioParamValue(Number(group[3]), globals.hatchEdgeInset ?? 2, 0, 50);
+        globals.hatchTrimRatio = sanitizeStudioParamValue(Number(group[4]), globals.hatchTrimRatio, 0, 0.9);
+        globals.hatchMinVisible = sanitizeStudioParamValue(Number(group[5]), globals.hatchMinVisible, 0, 50);
+        globals.circleRadius = sanitizeStudioParamValue(Number(group[6]), globals.circleRadius, 0.1, 3);
+        globals.circleJitter = sanitizeStudioParamValue(Number(group[7]), globals.circleJitter, 0, 1);
+      } else if (group && version === 2) {
+        globals.hatchJitter = sanitizeStudioParamValue(Number(group[0]), globals.hatchJitter, 0, 2);
+        globals.hatchBend = sanitizeStudioParamValue(Number(group[1]), globals.hatchBend, -0.4, 0.4);
+        globals.hatchEdgeInset = group[2] === null
+          ? null
+          : sanitizeStudioParamValue(Number(group[2]), globals.hatchEdgeInset ?? 2, 0, 50);
+        globals.hatchTrimRatio = sanitizeStudioParamValue(Number(group[3]), globals.hatchTrimRatio, 0, 0.9);
+        globals.hatchMinVisible = sanitizeStudioParamValue(Number(group[4]), globals.hatchMinVisible, 0, 50);
+        globals.circleRadius = sanitizeStudioParamValue(Number(group[6]), globals.circleRadius, 0.1, 3);
+        globals.circleJitter = sanitizeStudioParamValue(Number(group[7]), globals.circleJitter, 0, 1);
+      }
+    } catch (error) {
+      // Ignore malformed studio payload and keep current globals.
+    }
+  }
+
+  return globals;
+}
+
+const SVG_EXPORT_STUDIO_GLOBALS = {
+  ...parseStudioGlobalsFromUrl(searchParams),
+  ...SVG_EXPORT_STUDIO_CASE_GLOBALS,
+};
+
+function hatchPolygonCentroid(points) {
+  let x = 0;
+  let y = 0;
+  for (const point of points) {
+    x += point.x;
+    y += point.y;
+  }
+  return { x: x / points.length, y: y / points.length };
+}
+
+function hatchPolygonArea(points) {
+  let area = 0;
+  for (let index = 0; index < points.length; index += 1) {
+    const a = points[index];
+    const b = points[(index + 1) % points.length];
+    area += a.x * b.y - b.x * a.y;
+  }
+  return Math.abs(area) * 0.5;
+}
+
+function hatchPrincipalDirections(points) {
+  const center = hatchPolygonCentroid(points);
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  for (const point of points) {
+    const dx = point.x - center.x;
+    const dy = point.y - center.y;
+    sxx += dx * dx;
+    syy += dy * dy;
+    sxy += dx * dy;
+  }
+  const angle = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  return {
+    principal: { x: Math.cos(angle), y: Math.sin(angle) },
+    perpendicular: { x: -Math.sin(angle), y: Math.cos(angle) },
+  };
+}
+
+function hatchDot(a, b) {
+  return a.x * b.x + a.y * b.y;
+}
+
+function hatchSub(a, b) {
+  return { x: a.x - b.x, y: a.y - b.y };
+}
+
+function hatchAdd(a, b) {
+  return { x: a.x + b.x, y: a.y + b.y };
+}
+
+function hatchScale(a, factor) {
+  return { x: a.x * factor, y: a.y * factor };
+}
+
+function hatchLength(a) {
+  return Math.sqrt(a.x * a.x + a.y * a.y);
+}
+
+function hatchNormalize(a) {
+  const len = Math.max(1e-8, hatchLength(a));
+  return { x: a.x / len, y: a.y / len };
+}
+
+function hatchUniquePoints(points, tolerance) {
+  const unique = [];
+  for (const point of points) {
+    const exists = unique.some((candidate) => Math.abs(candidate.x - point.x) < tolerance && Math.abs(candidate.y - point.y) < tolerance);
+    if (!exists) {
+      unique.push(point);
+    }
+  }
+  return unique;
+}
+
+function hatchIntersectSweepLineWithPolygon(points, sweepDir, lineOffset, hatchDir) {
+  const intersections = [];
+  for (let index = 0; index < points.length; index += 1) {
+    const a = points[index];
+    const b = points[(index + 1) % points.length];
+    const edge = hatchSub(b, a);
+    const denom = hatchDot(edge, sweepDir);
+    if (Math.abs(denom) < 1e-8) {
+      continue;
+    }
+    const t = (lineOffset - hatchDot(a, sweepDir)) / denom;
+    if (t < -1e-6 || t > 1 + 1e-6) {
+      continue;
+    }
+    intersections.push({
+      x: a.x + edge.x * t,
+      y: a.y + edge.y * t,
+    });
+  }
+
+  const unique = hatchUniquePoints(intersections, 0.6);
+  if (unique.length < 2) {
+    return null;
+  }
+
+  unique.sort((p, q) => hatchDot(p, hatchDir) - hatchDot(q, hatchDir));
+  return { start: unique[0], end: unique[unique.length - 1] };
+}
+
+function buildPolygonHatchSegments(points, hatchDir, sweepDir, spacing, edgeInset, trimRatio, minVisibleLength) {
+  const minOffset = Math.min(...points.map((point) => hatchDot(point, sweepDir)));
+  const maxOffset = Math.max(...points.map((point) => hatchDot(point, sweepDir)));
+  const segments = [];
+
+  for (let offset = minOffset; offset <= maxOffset; offset += spacing) {
+    const segment = hatchIntersectSweepLineWithPolygon(points, sweepDir, offset, hatchDir);
+    if (!segment) {
+      continue;
+    }
+    const direction = hatchNormalize(hatchSub(segment.end, segment.start));
+    const segmentLength = hatchLength(hatchSub(segment.end, segment.start));
+    const trim = Math.min(edgeInset, Math.max(0, segmentLength * trimRatio));
+    if (segmentLength <= trim * 2 + minVisibleLength) {
+      continue;
+    }
+    segments.push({
+      start: hatchAdd(segment.start, hatchScale(direction, trim)),
+      end: hatchAdd(segment.end, hatchScale(direction, -trim)),
+    });
+  }
+
+  if (segments.length === 0) {
+    const centerOffset = hatchDot(hatchPolygonCentroid(points), sweepDir);
+    const centerSegment = hatchIntersectSweepLineWithPolygon(points, sweepDir, centerOffset, hatchDir);
+    if (centerSegment) {
+      const direction = hatchNormalize(hatchSub(centerSegment.end, centerSegment.start));
+      const segmentLength = hatchLength(hatchSub(centerSegment.end, centerSegment.start));
+      const trim = Math.min(edgeInset, Math.max(0, segmentLength * Math.max(0.12, trimRatio - 0.06)));
+      if (segmentLength > trim * 2 + Math.max(1, minVisibleLength * 0.5)) {
+        segments.push({
+          start: hatchAdd(centerSegment.start, hatchScale(direction, trim)),
+          end: hatchAdd(centerSegment.end, hatchScale(direction, -trim)),
+        });
+      }
+    }
+  }
+
+  return segments;
+}
+
+function hatchPointInPolygon(point, polygon) {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
+    const xi = polygon[i].x;
+    const yi = polygon[i].y;
+    const xj = polygon[j].x;
+    const yj = polygon[j].y;
+    const intersects = ((yi > point.y) !== (yj > point.y))
+      && (point.x < ((xj - xi) * (point.y - yi)) / ((yj - yi) || 1e-8) + xi);
+    if (intersects) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function hatchPolygonBounds(points) {
+  return {
+    minX: Math.min(...points.map((p) => p.x)),
+    maxX: Math.max(...points.map((p) => p.x)),
+    minY: Math.min(...points.map((p) => p.y)),
+    maxY: Math.max(...points.map((p) => p.y)),
+  };
+}
+
+function buildStudioFaceHatchStyle(face, polygon, globals = null, brightnessNormalization = null) {
+  const g = globals ?? SVG_EXPORT_STUDIO_GLOBALS;
+  const rawBrightness = faceStudioBrightness(face);
+  const brightness = normalizeFaceBrightness(rawBrightness, brightnessNormalization);
+  const tone = faceToneFromLight(face);
+  const bounds = hatchPolygonBounds(polygon);
+  const shortSide = Math.max(1, Math.min(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY));
+  const area = hatchPolygonArea(polygon);
+  const spacingFactor = 1.35 - brightness * 0.95;
+  const sideSpacing = Math.max(0.2, Math.min(2.0, studioDefaultSpacingForBrightness(brightness)));
+  const minSpacing = Math.max(0.9, Math.min(4, shortSide * 0.22));
+  const spacing = Math.max(minSpacing, Math.sqrt(area) * 0.1 * sideSpacing * spacingFactor);
+  const baseEdgeInset = g.hatchEdgeInset !== null
+    ? Math.max(0, g.hatchEdgeInset)
+    : Math.max(2.0, g.hatchWidth * 1.3 + g.hatchJitter * 0.9);
+  const edgeInset = Math.min(baseEdgeInset, Math.max(0.45, shortSide * 0.16));
+  const adaptiveTrimRatio = Math.min(
+    g.hatchTrimRatio,
+    shortSide < 20 ? 0.22 : 0.32,
+  );
+  const adaptiveMinVisible = Math.min(
+    g.hatchMinVisible,
+    Math.max(0.6, shortSide * 0.18),
+  );
+  const hatchMode = studioDefaultHatchMode(brightness);
+  const circleSpacing = studioDefaultSpacingForBrightness(brightness);
+  const directions = hatchPrincipalDirections(polygon);
+  const sourceHatchWidth = g.hatchWidth;
+  const sourceHatchJitter = g.hatchJitter;
+  const sourceHatchBend = g.hatchBend;
+  const effectiveHatchWidth = Math.max(0.8, sourceHatchWidth);
+  const effectiveHatchJitter = Math.max(0.25, sourceHatchJitter);
+  const effectiveHatchBend = Math.abs(sourceHatchBend) < 0.01
+    ? (sourceHatchBend < 0 ? -0.03 : 0.03)
+    : sourceHatchBend;
+  const layers = [];
+  if (hatchMode !== "none") layers.push("single");
+  if (hatchMode === "cross") layers.push("cross");
+  if (brightness > 0.8) layers.push("circles");
+
+  return {
+    tone,
+    brightness,
+    rawBrightness,
+    background: grayHexFromTone(clamp01(0.93 + tone * 0.03)),
+    stroke: grayHexFromTone(clamp01(0.04 + tone * 0.03)),
+    strokeOpacity: 1,
+    strokeWidth: effectiveHatchWidth,
+    sourceHatchWidth,
+    sourceHatchJitter,
+    sourceHatchBend,
+    hatchMode,
+    spacing,
+    edgeInset,
+    circleSpacing,
+    circleRadius: g.circleRadius,
+    circleJitter: g.circleJitter,
+    layers,
+    hatchParams: {
+      strokeWidth: effectiveHatchWidth,
+      jitter: effectiveHatchJitter,
+      bend: effectiveHatchBend,
+      trimRatio: adaptiveTrimRatio,
+      minVisible: adaptiveMinVisible,
+    },
+    directions,
+  };
+}
+
+function buildStudioPolygonHatchStrokeSvg(polygon, style, hatchDir, sweepDir, spacingScale = 1) {
+  const spacing = style.spacing * spacingScale;
+  const segments = buildPolygonHatchSegments(
+    polygon,
+    hatchDir,
+    sweepDir,
+    spacing,
+    style.edgeInset,
+    style.hatchParams.trimRatio,
+    style.hatchParams.minVisible,
+  );
+  let fallbackStrokeCount = 0;
+
+  let svg = segments.map((segment) => (
+    buildFilledPathSvg(segment.start, segment.end, {
+      color: style.stroke,
+      fill: style.stroke,
+      opacity: style.strokeOpacity,
+      jitter: style.hatchParams.jitter,
+      bend: style.hatchParams.bend,
+      width: style.hatchParams.strokeWidth,
+    })
+  )).join("\n");
+
+  // Fallback for heavily clipped or tiny polygons where sweep intersections can underflow.
+  if (segments.length < 2) {
+    const bounds = hatchPolygonBounds(polygon);
+    const area = hatchPolygonArea(polygon);
+    const shortSide = Math.max(1, Math.min(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY));
+    const step = Math.max(0.8, Math.min(spacing, shortSide * 0.22));
+    const strokeLength = Math.max(step * 1.5, Math.min(shortSide * 0.9, Math.sqrt(area) * 0.55));
+    const half = strokeLength * 0.5;
+    const centerJitter = step * 0.28 * Math.max(0, Math.min(1.5, style.hatchParams.jitter));
+    let extra = "";
+
+    for (let y = bounds.minY + step * 0.5; y <= bounds.maxY - step * 0.5; y += step) {
+      for (let x = bounds.minX + step * 0.5; x <= bounds.maxX - step * 0.5; x += step) {
+        const cx = x + getRandomFromInterval(-centerJitter, centerJitter);
+        const cy = y + getRandomFromInterval(-centerJitter, centerJitter);
+        if (!hatchPointInPolygon({ x: cx, y: cy }, polygon)) {
+          continue;
+        }
+        const start = { x: cx - hatchDir.x * half, y: cy - hatchDir.y * half };
+        const end = { x: cx + hatchDir.x * half, y: cy + hatchDir.y * half };
+        extra += buildFilledPathSvg(start, end, {
+          color: style.stroke,
+          fill: style.stroke,
+          opacity: style.strokeOpacity,
+          jitter: style.hatchParams.jitter,
+          bend: style.hatchParams.bend,
+          width: style.hatchParams.strokeWidth,
+        });
+        fallbackStrokeCount += 1;
+      }
+    }
+
+    if (extra) {
+      svg = `${svg}\n${extra}`;
+    }
+  }
+
+  return {
+    svg,
+    primarySegmentCount: segments.length,
+    fallbackStrokeCount,
+  };
+}
+
+function buildStudioPolygonCircleSvg(polygon, style) {
+  const bounds = hatchPolygonBounds(polygon);
+  const area = hatchPolygonArea(polygon);
+  const base = Math.max(4, Math.sqrt(area) * 0.09);
+  const spacingScale = Math.max(0.2, style.circleSpacing);
+  const radiusScale = Math.max(0.1, style.circleRadius);
+  const adjustedRadius = Math.max(0.5, base * 0.55 * radiusScale);
+  const densityFactor = Math.max(0.6, 1.2 - (style.brightness - 0.8) * 2.5);
+  const rowStep = Math.max(adjustedRadius * 1.9, base * 1.6 * densityFactor * spacingScale);
+  const colStep = Math.max(adjustedRadius * 2.15, base * 2.0 * densityFactor * spacingScale);
+  const jitterAmount = adjustedRadius * Math.max(0, Math.min(0.9, style.circleJitter));
+
+  let rowIndex = 0;
+  let svg = "";
+  let circleCount = 0;
+  for (let centerY = bounds.minY + adjustedRadius; centerY <= bounds.maxY - adjustedRadius; centerY += rowStep) {
+    const rowOffset = (rowIndex % 2 === 0) ? 0 : colStep * 0.5;
+    for (let centerX = bounds.minX + adjustedRadius + rowOffset; centerX <= bounds.maxX - adjustedRadius; centerX += colStep) {
+      const jitteredX = centerX + getRandomFromInterval(-jitterAmount, jitterAmount);
+      const jitteredY = centerY + getRandomFromInterval(-jitterAmount, jitterAmount);
+      if (!hatchPointInPolygon({ x: jitteredX, y: jitteredY }, polygon)) {
+        continue;
+      }
+      svg += `<circle cx="${jitteredX.toFixed(2)}" cy="${jitteredY.toFixed(2)}" r="${adjustedRadius.toFixed(2)}" fill="none" stroke="${style.stroke}" stroke-width="1" stroke-opacity="${style.strokeOpacity}" />`;
+      circleCount += 1;
+    }
+    rowIndex += 1;
+  }
+
+  return {
+    svg,
+    circleCount,
+  };
+}
+
+function buildStudioHatchSvgForFacePolygon(face, polygon, style) {
+  if (style.hatchMode === "none" && style.brightness <= 0.8) {
+    return {
+      svg: "",
+      debug: {
+        mode: style.hatchMode,
+        singleSegments: 0,
+        crossSegments: 0,
+        singleFallback: 0,
+        crossFallback: 0,
+        circleCount: 0,
+      },
+    };
+  }
+
+  const pieces = [];
+  const sweepDir = hatchNormalize(style.directions.principal);
+  const hatchDir = hatchNormalize(style.directions.perpendicular);
+  let singleSegments = 0;
+  let crossSegments = 0;
+  let singleFallback = 0;
+  let crossFallback = 0;
+  let circleCount = 0;
+
+  if (style.hatchMode !== "none") {
+    const single = buildStudioPolygonHatchStrokeSvg(polygon, style, hatchDir, sweepDir);
+    pieces.push(single.svg);
+    singleSegments = single.primarySegmentCount;
+    singleFallback = single.fallbackStrokeCount;
+  }
+  if (style.hatchMode === "cross") {
+    const cross = buildStudioPolygonHatchStrokeSvg(polygon, style, sweepDir, hatchDir, 1.03);
+    pieces.push(cross.svg);
+    crossSegments = cross.primarySegmentCount;
+    crossFallback = cross.fallbackStrokeCount;
+  }
+  if (style.brightness > 0.8) {
+    const circles = buildStudioPolygonCircleSvg(polygon, style);
+    pieces.push(circles.svg);
+    circleCount = circles.circleCount;
+  }
+
+  return {
+    svg: pieces.join("\n"),
+    debug: {
+      mode: style.hatchMode,
+      singleSegments,
+      crossSegments,
+      singleFallback,
+      crossFallback,
+      circleCount,
+    },
+  };
+}
+
+function hatchLayersForFace(face) {
+  const tone = faceToneFromLight(face);
+  const layers = [];
+
+  if (face.faceName === "top") {
+    layers.push("45", "315");
+  } else if (face.faceName === "left" || face.faceName === "right") {
+    layers.push("45", "315", "circles");
+  } else {
+    layers.push("45");
+  }
+
+  if (tone < 0.58 && !layers.includes("315")) {
+    layers.push("315");
+  }
+  if (tone < 0.44 && (face.faceName === "front" || face.faceName === "back")) {
+    layers.push("horizontal");
+  }
+  if (tone < 0.38 && face.faceName === "top") {
+    layers.push("horizontal", "vertical");
+  }
+  if (tone < 0.32 && !layers.includes("circles")) {
+    layers.push("circles");
+  }
+
+  return [...new Set(layers)];
+}
+
+function normalizeHatchStyle(style, fallbackControls) {
+  return {
+    ...style,
+    layers: [...(style.layers || [])],
+    params: {
+      strokeWidth: style.params?.strokeWidth ?? fallbackControls.strokeWidth,
+      strokeLengthMul: style.params?.strokeLengthMul ?? fallbackControls.strokeLengthMul,
+      jitter: style.params?.jitter ?? fallbackControls.jitter,
+      bend: style.params?.bend ?? fallbackControls.bend,
+    },
+  };
+}
+
+const SVG_EXPORT_HATCH_CONFIG = {
+  controls: {
+    strokeWidth: 1.3,
+    strokeLengthMul: 2.25,
+    jitter: 1.25,
+    bend: 0.07,
+  },
+  styles: [
+    { id: "style01", name: "Bright Sparse 45", brightness: 0.98, layers: ["45"], spacingMul: 1.45, lengthMul: 1, params: { strokeWidth: 0.55, strokeLengthMul: 2.25, jitter: 1.25, bend: 0.07 } },
+    { id: "style02", name: "Bright Cross", brightness: 0.69, layers: ["315"], spacingMul: 1.2, lengthMul: 1, params: { strokeWidth: 0.6, strokeLengthMul: 2.3, jitter: 1.25, bend: 0.07 } },
+    { id: "style03", name: "Light Vertical", brightness: 0.74, layers: ["vertical"], spacingMul: 1.1, lengthMul: 1, params: { strokeWidth: 1.9, strokeLengthMul: 2.25, jitter: 1.25, bend: 0.07 } },
+    { id: "style04", name: "Light Diagonal Dense", brightness: 0.66, layers: ["45", "315"], spacingMul: 0.94, lengthMul: 0.95, params: { strokeWidth: 1.3, strokeLengthMul: 2.25, jitter: 1.25, bend: 0.07 } },
+    { id: "style05", name: "Mid Vertical Cross", brightness: 0.58, layers: ["vertical", "horizontal"], spacingMul: 0.92, lengthMul: 1, params: { strokeWidth: 1.3, strokeLengthMul: 2.25, jitter: 1.25, bend: 0.07 } },
+    { id: "style06", name: "Mid Diagonal + Dots", brightness: 0.5, layers: ["45", "315", "circles"], spacingMul: 0.9, lengthMul: 0.92, params: { strokeWidth: 1.3, strokeLengthMul: 2.25, jitter: 1.25, bend: 0.07 } },
+    { id: "style07", name: "Dark Four-Way", brightness: 0.42, layers: ["45", "315", "horizontal", "vertical"], spacingMul: 0.82, lengthMul: 0.95, params: { strokeWidth: 1.3, strokeLengthMul: 2.25, jitter: 1.25, bend: 0.07 } },
+    { id: "style08", name: "Dark Vertical + Dots", brightness: 0.34, layers: ["vertical", "circles"], spacingMul: 0.8, lengthMul: 0.9, params: { strokeWidth: 1.3, strokeLengthMul: 2.25, jitter: 1.25, bend: 0.07 } },
+    { id: "style09", name: "Deep Diagonal Weave", brightness: 0.26, layers: ["45", "315", "vertical"], spacingMul: 0.74, lengthMul: 0.86, params: { strokeWidth: 1.3, strokeLengthMul: 2.25, jitter: 1.25, bend: 0.07 } },
+    { id: "style10", name: "Deep Heavy", brightness: 0.18, layers: ["45", "315", "horizontal", "vertical", "circles"], spacingMul: 0.7, lengthMul: 0.85, params: { strokeWidth: 1.3, strokeLengthMul: 2.25, jitter: 1.25, bend: 0.07 } },
+  ],
+};
+
+function copySvgExportHatchConfig() {
+  const controls = { ...SVG_EXPORT_HATCH_CONFIG.controls };
+  return {
+    controls,
+    styles: SVG_EXPORT_HATCH_CONFIG.styles.map((style) => normalizeHatchStyle(style, controls)),
+  };
+}
+
+function pickClosestPresetByBrightness(targetTone, presets) {
+  if (!Array.isArray(presets) || presets.length === 0) {
+    return null;
+  }
+  let best = presets[0];
+  let bestDelta = Math.abs((best.brightness ?? 0.5) - targetTone);
+  for (let index = 1; index < presets.length; index += 1) {
+    const candidate = presets[index];
+    const delta = Math.abs((candidate.brightness ?? 0.5) - targetTone);
+    if (delta < bestDelta) {
+      best = candidate;
+      bestDelta = delta;
+    }
+  }
+  return best;
+}
+
+function buildStyleFromPreset(preset, shortSide, params) {
+  const resolvedParams = params || preset.params || SVG_EXPORT_HATCH_CONFIG.controls;
+  const tone = clamp01(preset.brightness);
+  const darkness = 1 - tone;
+  const unit = Math.max(4, shortSide / 170);
+  return {
+    tone,
+    background: grayHexFromTone(clamp01(0.93 + tone * 0.03)),
+    stroke: grayHexFromTone(clamp01(0.04 + tone * 0.03)),
+    strokeWidth: resolvedParams.strokeWidth,
+    spacing: unit * (2.45 - darkness * 0.7) * (preset.spacingMul ?? 1),
+    strokeLength: unit * (4.1 - darkness * 0.35) * (preset.lengthMul ?? 1) * (resolvedParams.strokeLengthMul ?? 1),
+    circleRadius: unit * (0.36 + darkness * 0.05),
+    layers: [...new Set(Array.isArray(preset.layers) && preset.layers.length > 0 ? preset.layers : ["45"])],
+    hatchParams: {
+      strokeWidth: resolvedParams.strokeWidth,
+      jitter: resolvedParams.jitter,
+      bend: resolvedParams.bend,
+    },
+  };
+}
+
+function hatchStyleForFace(face, width, height) {
+  const shortSide = Math.min(width, height);
+  const faceTone = faceToneFromLight(face);
+  const config = SVG_EXPORT_HATCH_CONFIG;
+  const preset = pickClosestPresetByBrightness(faceTone, config.styles) || config.styles[0];
+  return buildStyleFromPreset(preset, shortSide, preset.params || config.controls);
+}
+
+
+function buildHatchStrokeFieldSvg(rect, angle, spacing, strokeLength, stroke, strokeWidth, opacity, shortSide, hatchParams) {
+  // Match debugHatching.js grid distribution: global box grid + density scaling.
+  const resolutionBoxCount = 80;
+  const boxSize = Math.max(0.0001, shortSide / resolutionBoxCount);
+  const hatchDensityMultiplier = 4;
+  const hatchDensityScale = Math.sqrt(hatchDensityMultiplier);
+  const rowStepBoxesBase = Math.max(1, Math.round(spacing / boxSize));
+  const colStepBoxesBase = Math.max(1, Math.round(strokeLength / boxSize));
+  const rowStepBoxes = Math.max(1, Math.round(rowStepBoxesBase / hatchDensityScale));
+  const colStepBoxes = Math.max(1, Math.round(colStepBoxesBase / hatchDensityScale));
+
+  const minRow = Math.floor(rect.y / boxSize) - rowStepBoxes;
+  const maxRow = Math.ceil((rect.y + rect.height) / boxSize) + rowStepBoxes;
+  const minCol = Math.floor(rect.x / boxSize) - colStepBoxes;
+  const maxCol = Math.ceil((rect.x + rect.width) / boxSize) + colStepBoxes;
+
+  // Use organic filledPath SVG for each hatch stroke
+  const half = strokeLength * 0.5;
+  const dx = Math.cos(angle) * half;
+  const dy = Math.sin(angle) * half;
+  let svg = "";
+  for (let row = minRow; row <= maxRow; row += rowStepBoxes) {
+    const cy = (row + 0.5) * boxSize;
+    for (let col = minCol; col <= maxCol; col += colStepBoxes) {
+      const cx = (col + 0.5) * boxSize;
+      const start = { x: cx - dx, y: cy - dy };
+      const end = { x: cx + dx, y: cy + dy };
+      svg += buildFilledPathSvg(start, end, {
+        color: stroke,
+        strokeWidth,
+        fill: stroke,
+        opacity,
+        jitter: hatchParams?.jitter,
+        bend: hatchParams?.bend,
+        width: hatchParams?.strokeWidth,
+      });
+    }
+  }
+  return svg;
+}
+
+
+function buildHatchCirclesSvg(rect, spacing, radius, stroke, strokeWidth, opacity, shortSide) {
+  // Match debugHatching.js hatchCircles distribution and jitter.
+  const resolutionBoxCount = 80;
+  const boxSize = Math.max(0.0001, shortSide / resolutionBoxCount);
+  const adjustedRadius = Math.max(boxSize * 0.18, radius * 0.35);
+  const rowStep = Math.max(boxSize * 0.35, adjustedRadius * 1.9);
+  const colStep = Math.max(boxSize * 0.45, adjustedRadius * 2.15);
+  const jitterAmount = adjustedRadius * 0.22;
+
+  const rowStart = rect.y + adjustedRadius;
+  const rowEnd = rect.y + rect.height - adjustedRadius;
+  let svg = "";
+  let rowIndex = 0;
+  for (let cy = rowStart; cy <= rowEnd; cy += rowStep) {
+    const offset = rowIndex % 2 === 0 ? 0 : colStep * 0.5;
+    const colStart = rect.x + adjustedRadius + offset;
+    const colEnd = rect.x + rect.width - adjustedRadius;
+    for (let cx = colStart; cx <= colEnd; cx += colStep) {
+      const jitteredX = Math.min(rect.x + rect.width - adjustedRadius, Math.max(rect.x + adjustedRadius, cx + getRandomFromInterval(-jitterAmount, jitterAmount)));
+      const jitteredY = Math.min(rect.y + rect.height - adjustedRadius, Math.max(rect.y + adjustedRadius, cy + getRandomFromInterval(-jitterAmount, jitterAmount)));
+      svg += `<circle cx="${jitteredX.toFixed(2)}" cy="${jitteredY.toFixed(2)}" r="${adjustedRadius.toFixed(2)}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-opacity="${opacity}" />`;
+    }
+    rowIndex += 1;
+  }
+  return svg;
+}
+
+function buildHatchLayerSvg(layer, rect, style, shortSide) {
+  if (layer === "horizontal") {
+    return buildHatchStrokeFieldSvg(rect, 0, style.spacing, style.strokeLength, style.stroke, style.strokeWidth, style.strokeOpacity, shortSide, style.hatchParams);
+  }
+  if (layer === "vertical") {
+    return buildHatchStrokeFieldSvg(rect, Math.PI / 2, style.spacing, style.strokeLength, style.stroke, style.strokeWidth, style.strokeOpacity, shortSide, style.hatchParams);
+  }
+  if (layer === "45") {
+    return buildHatchStrokeFieldSvg(rect, Math.PI / 4, style.spacing, style.strokeLength, style.stroke, style.strokeWidth, style.strokeOpacity, shortSide, style.hatchParams);
+  }
+  if (layer === "315") {
+    return buildHatchStrokeFieldSvg(rect, -Math.PI / 4, style.spacing, style.strokeLength, style.stroke, style.strokeWidth, style.strokeOpacity, shortSide, style.hatchParams);
+  }
+  if (layer === "circles") {
+    return buildHatchCirclesSvg(rect, style.spacing, style.circleRadius, style.stroke, style.strokeWidth, style.strokeOpacity, shortSide);
+  }
+  return "";
+}
+
+function buildHatchedFacePolygonSvg(face, polygon, faceIndex, polygonIndex, width, height, brightnessNormalization = null) {
+  const polygonPoints = pointsToSvgString(polygon);
+  const style = buildStudioFaceHatchStyle(face, polygon, null, brightnessNormalization);
+  const hatchBuild = buildStudioHatchSvgForFacePolygon(face, polygon, style);
+  const hatchSvg = hatchBuild.svg;
+  const totalPrimarySegments = hatchBuild.debug.singleSegments + hatchBuild.debug.crossSegments;
+  const totalFallbackSegments = hatchBuild.debug.singleFallback + hatchBuild.debug.crossFallback;
+  const totalSegments = totalPrimarySegments + totalFallbackSegments;
+  const polygonCenter = hatchPolygonCentroid(polygon);
+  const debugLabel = `${face.cubeIndex}:${face.faceName} m=${hatchBuild.debug.mode} seg=${totalSegments} p=${totalPrimarySegments} fb=${totalFallbackSegments} c=${hatchBuild.debug.circleCount} hb=${style.brightness.toFixed(2)} hraw=${style.rawBrightness.toFixed(2)} raw=${face.brightness.toFixed(2)} sh=${face.shadowStrength.toFixed(2)}`;
+  const debugLabelSvg = DEBUG_EXPORT_HATCH_LABELS
+    ? `<text x="${polygonCenter.x.toFixed(2)}" y="${polygonCenter.y.toFixed(2)}" fill="#bb1f1f" font-size="9" font-family="ui-monospace, Menlo, monospace" text-anchor="middle" dominant-baseline="middle" data-layer="hatchDebugLabel">${escapeXml(debugLabel)}</text>`
+    : "";
+
+  return {
+    defs: "",
+    content: `<g data-layer="face" data-cube="${face.cubeIndex}" data-face="${face.faceName}" data-brightness="${face.brightness.toFixed(4)}" data-hatch-brightness="${style.brightness.toFixed(4)}" data-hatch-brightness-raw="${style.rawBrightness.toFixed(4)}" data-shadow="${face.shadowStrength.toFixed(4)}" data-tone="${style.tone.toFixed(4)}" data-hatch="${style.layers.join(" ")}" data-hatch-jitter="${style.hatchParams.jitter.toFixed(3)}" data-hatch-bend="${style.hatchParams.bend.toFixed(3)}" data-hatch-width="${style.hatchParams.strokeWidth.toFixed(3)}" data-hatch-jitter-src="${style.sourceHatchJitter.toFixed(3)}" data-hatch-bend-src="${style.sourceHatchBend.toFixed(3)}" data-hatch-width-src="${style.sourceHatchWidth.toFixed(3)}" data-hatch-mode="${hatchBuild.debug.mode}" data-hatch-segments="${totalSegments}" data-hatch-primary="${totalPrimarySegments}" data-hatch-fallback="${totalFallbackSegments}" data-hatch-circles="${hatchBuild.debug.circleCount}"><polygon points="${polygonPoints}" fill="none" stroke="none" />${hatchSvg}${debugLabelSvg}</g>`,
+    debug: {
+      cubeIndex: face.cubeIndex,
+      faceName: face.faceName,
+      brightness: face.brightness,
+      hatchBrightness: style.brightness,
+      shadowStrength: face.shadowStrength,
+      hatchMode: hatchBuild.debug.mode,
+      hatchSegments: totalSegments,
+      hatchPrimary: totalPrimarySegments,
+      hatchFallback: totalFallbackSegments,
+      hatchCircles: hatchBuild.debug.circleCount,
+      polygonArea: hatchPolygonArea(polygon),
+      polygonIndex,
+      faceIndex,
+    },
+  };
+}
+
+function parseFacesFromExportedSvg(svgText) {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(svgText, "image/svg+xml");
+  const svgEl = doc.querySelector("svg");
+  if (!svgEl) return null;
+
+  const viewBox = svgEl.getAttribute("viewBox") || "";
+  const width = Number(svgEl.getAttribute("width") || 800);
+  const height = Number(svgEl.getAttribute("height") || 600);
+
+  // Background fill rect
+  const bgRect = doc.querySelector("svg > rect");
+  const bgFill = bgRect ? (bgRect.getAttribute("fill") || "#1b2129") : "#1b2129";
+
+  // Drop shadows
+  const shadowPolygons = [];
+  doc.querySelectorAll('[data-layer="shadow"]').forEach((el) => {
+    const pts = (el.getAttribute("points") || "").trim().split(/\s+/).flatMap((p) => {
+      const [x, y] = p.split(",").map(Number);
+      return Number.isFinite(x) && Number.isFinite(y) ? [{ x, y }] : [];
+    });
+    if (pts.length >= 3) {
+      shadowPolygons.push({
+        points: pts,
+        fill: el.getAttribute("fill") || "#2a3038",
+        opacity: el.getAttribute("opacity") || "0.34",
+      });
+    }
+  });
+
+  // Face groups
+  const faces = [];
+  doc.querySelectorAll('[data-layer="face"]').forEach((el) => {
+    const polygonEl = el.querySelector("polygon");
+    if (!polygonEl) return;
+    const polygon = (polygonEl.getAttribute("points") || "").trim().split(/\s+/).flatMap((p) => {
+      const [x, y] = p.split(",").map(Number);
+      return Number.isFinite(x) && Number.isFinite(y) ? [{ x, y }] : [];
+    });
+    if (polygon.length < 3) return;
+    faces.push({
+      brightness: Number(el.getAttribute("data-brightness") || 0),
+      shadowStrength: Number(el.getAttribute("data-shadow") || 0),
+      cubeIndex: el.getAttribute("data-cube") || "?",
+      faceName: el.getAttribute("data-face") || "face",
+      background: polygonEl.getAttribute("fill") || "#eee",
+      polygon,
+    });
+  });
+
+  return { faces, shadowPolygons, bgFill, width, height, viewBox };
+}
+
+function renderSvgHatch3DPreview(svgNode, parsedScene, labGlobals) {
+  const { faces, shadowPolygons, bgFill, width, height, viewBox } = parsedScene;
+  const brightnessNormalization = buildFaceBrightnessNormalization(faces);
+  svgNode.setAttribute("viewBox", viewBox || `0 0 ${width} ${height}`);
+  svgNode.setAttribute("width", String(width));
+  svgNode.setAttribute("height", String(height));
+
+  let html = `<rect x="0" y="0" width="${width}" height="${height}" fill="${bgFill}" />`;
+
+  for (const shadow of shadowPolygons) {
+    const pts = shadow.points.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
+    html += `<polygon points="${pts}" fill="${shadow.fill}" opacity="${shadow.opacity}" stroke="none" />`;
+  }
+
+  for (const face of faces) {
+    const style = buildStudioFaceHatchStyle(face, face.polygon, labGlobals, brightnessNormalization);
+    const { svg: hatchSvg } = buildStudioHatchSvgForFacePolygon(face, face.polygon, style);
+    const pts = face.polygon.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
+    html += `<g><polygon points="${pts}" fill="${style.background}" stroke="none" />${hatchSvg}</g>`;
+  }
+
+  svgNode.innerHTML = html;
+}
+
+function initSvgHatchingLab() {
+  const hud = document.querySelector(".hud");
+  if (hud) {
+    hud.style.display = "none";
+  }
+
+  container.innerHTML = "";
+  container.style.position = "fixed";
+  container.style.inset = "0";
+  container.style.display = "grid";
+  container.style.gridTemplateColumns = "minmax(0, 1fr) 340px";
+  container.style.background = "linear-gradient(180deg, #131820 0%, #0d1118 100%)";
+
+  const previewPane = document.createElement("div");
+  previewPane.style.padding = "12px";
+  previewPane.style.overflow = "auto";
+
+  const svgNode = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svgNode.style.display = "block";
+  svgNode.style.width = "100%";
+  svgNode.style.height = "auto";
+  svgNode.style.border = "1px solid rgba(255,255,255,0.14)";
+  svgNode.style.background = "#161d28";
+  svgNode.style.borderRadius = "12px";
+  previewPane.appendChild(svgNode);
+
+  const pane = document.createElement("aside");
+  pane.style.padding = "16px";
+  pane.style.borderLeft = "1px solid rgba(255,255,255,0.14)";
+  pane.style.background = "rgba(9, 13, 20, 0.92)";
+  pane.style.color = "#edf2f7";
+  pane.style.fontFamily = "ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif";
+  pane.style.overflow = "auto";
+
+  const title = document.createElement("h2");
+  title.textContent = "SVG Hatching Lab";
+  title.style.margin = "0 0 8px";
+  title.style.fontSize = "16px";
+  title.style.letterSpacing = "0.04em";
+
+  const hint = document.createElement("p");
+  hint.textContent = "Load an exported 3D SVG, tune hatching globals live, then copy URL params.";
+  hint.style.margin = "0 0 14px";
+  hint.style.color = "#9aa7b7";
+  hint.style.fontSize = "12px";
+
+  // 3D Scene controls
+  const labGlobals = { ...SVG_EXPORT_STUDIO_GLOBALS };
+  let labParsedScene = null;
+  const sceneSection = document.createElement("div");
+
+  const fileLabel = document.createElement("label");
+  fileLabel.textContent = "Load exported 3D SVG";
+  fileLabel.style.cssText = "display:block;font-size:12px;color:#9aa7b7;margin-bottom:6px;";
+  const fileInput = document.createElement("input");
+  fileInput.type = "file";
+  fileInput.accept = ".svg,image/svg+xml";
+  fileInput.style.cssText = "width:100%;margin-bottom:14px;color:#d8e4f0;font-size:11px;";
+
+  const sceneSlidersRoot = document.createElement("div");
+
+  function createSceneSlider(labelText, key, min, max, step) {
+    const initial = labGlobals[key] ?? min;
+    const wrap = document.createElement("div");
+    wrap.style.marginBottom = "10px";
+    const lbl = document.createElement("label");
+    lbl.style.cssText = "display:flex;justify-content:space-between;font-size:12px;color:#d2dbe7;";
+    lbl.textContent = labelText;
+    const valSpan = document.createElement("span");
+    valSpan.textContent = Number(initial).toFixed(2);
+    lbl.appendChild(valSpan);
+    const inp = document.createElement("input");
+    inp.type = "range";
+    inp.min = String(min);
+    inp.max = String(max);
+    inp.step = String(step);
+    inp.value = String(initial);
+    inp.style.width = "100%";
+    inp.addEventListener("input", () => {
+      const v = Number(inp.value);
+      labGlobals[key] = v;
+      valSpan.textContent = v.toFixed(2);
+      if (labParsedScene) renderSvgHatch3DPreview(svgNode, labParsedScene, labGlobals);
+    });
+    wrap.appendChild(lbl);
+    wrap.appendChild(inp);
+    return wrap;
+  }
+
+  // Edge inset: special — null (auto) or a number
+  const edgeInsetRow = document.createElement("div");
+  edgeInsetRow.style.marginBottom = "10px";
+  const edgeInsetLbl = document.createElement("label");
+  edgeInsetLbl.style.cssText = "display:flex;justify-content:space-between;font-size:12px;color:#d2dbe7;margin-bottom:4px;";
+  edgeInsetLbl.textContent = "Edge Inset";
+  const edgeInsetValSpan = document.createElement("span");
+  edgeInsetValSpan.style.cssText = "font-size:11px;color:#9aa7b7;cursor:pointer;text-decoration:underline dotted;";
+  edgeInsetValSpan.title = "Click to toggle auto / manual";
+  edgeInsetValSpan.textContent = labGlobals.hatchEdgeInset === null ? "auto" : String(Number(labGlobals.hatchEdgeInset).toFixed(1));
+  edgeInsetLbl.appendChild(edgeInsetValSpan);
+  const edgeInsetSlider = document.createElement("input");
+  edgeInsetSlider.type = "range";
+  edgeInsetSlider.min = "0";
+  edgeInsetSlider.max = "20";
+  edgeInsetSlider.step = "0.5";
+  edgeInsetSlider.value = String(labGlobals.hatchEdgeInset ?? 3);
+  edgeInsetSlider.style.width = "100%";
+  edgeInsetSlider.disabled = labGlobals.hatchEdgeInset === null;
+  edgeInsetValSpan.addEventListener("click", () => {
+    if (labGlobals.hatchEdgeInset === null) {
+      labGlobals.hatchEdgeInset = Number(edgeInsetSlider.value);
+      edgeInsetSlider.disabled = false;
+      edgeInsetValSpan.textContent = labGlobals.hatchEdgeInset.toFixed(1);
+    } else {
+      labGlobals.hatchEdgeInset = null;
+      edgeInsetSlider.disabled = true;
+      edgeInsetValSpan.textContent = "auto";
+    }
+    if (labParsedScene) renderSvgHatch3DPreview(svgNode, labParsedScene, labGlobals);
+  });
+  edgeInsetSlider.addEventListener("input", () => {
+    const v = Number(edgeInsetSlider.value);
+    labGlobals.hatchEdgeInset = v;
+    edgeInsetValSpan.textContent = v.toFixed(1);
+    if (labParsedScene) renderSvgHatch3DPreview(svgNode, labParsedScene, labGlobals);
+  });
+  edgeInsetRow.appendChild(edgeInsetLbl);
+  edgeInsetRow.appendChild(edgeInsetSlider);
+
+  sceneSlidersRoot.appendChild(createSceneSlider("Hatch Width",    "hatchWidth",    0.2,  3,    0.05));
+  sceneSlidersRoot.appendChild(createSceneSlider("Hatch Jitter",   "hatchJitter",   0,    2,    0.05));
+  sceneSlidersRoot.appendChild(createSceneSlider("Hatch Bend",     "hatchBend",    -0.4,  0.4,  0.01));
+  sceneSlidersRoot.appendChild(createSceneSlider("Trim Ratio",     "hatchTrimRatio",0,    0.9,  0.01));
+  sceneSlidersRoot.appendChild(createSceneSlider("Min Visible",    "hatchMinVisible",0,   20,   0.5));
+  sceneSlidersRoot.appendChild(createSceneSlider("Circle Radius",  "circleRadius",  0.1,  3,    0.05));
+  sceneSlidersRoot.appendChild(createSceneSlider("Circle Jitter",  "circleJitter",  0,    1,    0.05));
+  sceneSlidersRoot.appendChild(edgeInsetRow);
+
+  const sceneActions = document.createElement("div");
+  sceneActions.style.cssText = "display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;";
+
+  const rerollSceneBtn = document.createElement("button");
+  rerollSceneBtn.type = "button";
+  rerollSceneBtn.textContent = "Re-roll Randomness";
+  rerollSceneBtn.style.cssText = "padding:8px 10px;border-radius:999px;border:1px solid rgba(255,255,255,0.22);background:rgba(255,255,255,0.08);color:#e6eef8;font-size:12px;cursor:pointer;";
+  rerollSceneBtn.addEventListener("click", () => {
+    if (labParsedScene) renderSvgHatch3DPreview(svgNode, labParsedScene, labGlobals);
+  });
+
+  const copyParamsBtn = document.createElement("button");
+  copyParamsBtn.type = "button";
+  copyParamsBtn.textContent = "Copy URL Params";
+  copyParamsBtn.style.cssText = "padding:8px 10px;border-radius:999px;border:1px solid rgba(255,255,255,0.22);background:rgba(214,166,95,0.2);color:#f7ead6;font-size:12px;cursor:pointer;";
+  copyParamsBtn.addEventListener("click", async () => {
+    const gv = labGlobals;
+    const parts = [
+      `hatchWidth=${gv.hatchWidth.toFixed(2)}`,
+      `hatchJitter=${gv.hatchJitter.toFixed(2)}`,
+      `hatchBend=${gv.hatchBend.toFixed(2)}`,
+      `hatchTrimRatio=${gv.hatchTrimRatio.toFixed(2)}`,
+      `hatchMinVisible=${gv.hatchMinVisible.toFixed(1)}`,
+      `circleRadius=${gv.circleRadius.toFixed(2)}`,
+      `circleJitter=${gv.circleJitter.toFixed(2)}`,
+    ];
+    if (gv.hatchEdgeInset !== null) parts.push(`hatchEdgeInset=${gv.hatchEdgeInset.toFixed(1)}`);
+    const paramStr = "?" + parts.join("&");
+    window.lastLabGlobals = { ...gv };
+    try {
+      await navigator.clipboard.writeText(paramStr);
+      updateStatus("Hatch lab", `Copied: ${paramStr}`);
+    } catch (_e) {
+      updateStatus("Hatch lab", `Params stored in window.lastLabGlobals — clipboard blocked.`);
+    }
+  });
+
+  sceneActions.appendChild(rerollSceneBtn);
+  sceneActions.appendChild(copyParamsBtn);
+
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = ev.target?.result;
+      if (typeof text !== "string") return;
+      labParsedScene = parseFacesFromExportedSvg(text);
+      if (!labParsedScene || labParsedScene.faces.length === 0) {
+        updateStatus("Hatch lab", "No face data found — ensure the SVG was exported from the 3D view.");
+        return;
+      }
+      updateStatus("Hatch lab", `Loaded ${labParsedScene.faces.length} faces. Adjust sliders to tune, then Copy URL Params.`);
+      renderSvgHatch3DPreview(svgNode, labParsedScene, labGlobals);
+    };
+    reader.readAsText(file);
+  });
+
+  sceneSection.appendChild(fileLabel);
+  sceneSection.appendChild(fileInput);
+  sceneSection.appendChild(sceneSlidersRoot);
+  sceneSection.appendChild(sceneActions);
+
+  pane.appendChild(title);
+  pane.appendChild(hint);
+  pane.appendChild(sceneSection);
+
+  container.appendChild(previewPane);
+  container.appendChild(pane);
+
+  const rerender = () => {
+    if (labParsedScene) {
+      renderSvgHatch3DPreview(svgNode, labParsedScene, labGlobals);
+    }
+  };
+  window.addEventListener("resize", rerender);
+  updateStatus("Hatch lab", "Load an exported 3D SVG to tune export defaults.");
+}
+
+function quadPoint(worldFace, u, v) {
+  const p0 = worldFace[0].clone().lerp(worldFace[1], u);
+  const p1 = worldFace[3].clone().lerp(worldFace[2], u);
+  return p0.lerp(p1, v);
+}
+
+function buildCanvasLumaSampler(svgWidth, svgHeight) {
+  const sourceCanvas = renderer.domElement;
+  const offscreen = document.createElement("canvas");
+  offscreen.width = sourceCanvas.width;
+  offscreen.height = sourceCanvas.height;
+  const context = offscreen.getContext("2d", { willReadFrequently: true });
+  if (!context) {
+    return null;
+  }
+  context.drawImage(sourceCanvas, 0, 0);
+  const imageData = context.getImageData(0, 0, offscreen.width, offscreen.height).data;
+
+  return (x, y) => {
+    const nx = clamp01(x / Math.max(1, svgWidth));
+    const ny = clamp01(y / Math.max(1, svgHeight));
+    const px = Math.min(offscreen.width - 1, Math.max(0, Math.floor(nx * (offscreen.width - 1))));
+    const py = Math.min(offscreen.height - 1, Math.max(0, Math.floor(ny * (offscreen.height - 1))));
+    const idx = (py * offscreen.width + px) * 4;
+    const r = imageData[idx] / 255;
+    const g = imageData[idx + 1] / 255;
+    const b = imageData[idx + 2] / 255;
+    return clamp01(0.2126 * r + 0.7152 * g + 0.0722 * b);
+  };
+}
+
+function buildFaceShadowCells(worldFace, mesh, meshes, width, height, lumaSampler, baseTone) {
+  if (!lumaSampler) {
+    return [];
+  }
+
+  const cells = [];
+  const faceScreenArea = polygonArea(worldFace.map((point) => projectWorldToSvg(point, width, height)));
+  const grid = Math.max(4, Math.min(11, Math.round(Math.sqrt(Math.max(1, faceScreenArea)) / 11)));
+  const minCellArea = Math.max(0.2, faceScreenArea / Math.max(1, grid * grid) * 0.06);
+
+  for (let y = 0; y < grid; y += 1) {
+    for (let x = 0; x < grid; x += 1) {
+      const u0 = x / grid;
+      const v0 = y / grid;
+      const u1 = (x + 1) / grid;
+      const v1 = (y + 1) / grid;
+      const uc = (u0 + u1) * 0.5;
+      const vc = (v0 + v1) * 0.5;
+
+      const center = quadPoint(worldFace, uc, vc);
+      const pA = quadPoint(worldFace, Math.min(0.98, uc + 0.18 / grid), vc);
+      const pB = quadPoint(worldFace, uc, Math.min(0.98, vc + 0.18 / grid));
+
+      const centerScreen = projectWorldToSvg(center, width, height);
+      const pAScreen = projectWorldToSvg(pA, width, height);
+      const pBScreen = projectWorldToSvg(pB, width, height);
+      const sampledLuma = (
+        lumaSampler(centerScreen.x, centerScreen.y)
+        + lumaSampler(pAScreen.x, pAScreen.y)
+        + lumaSampler(pBScreen.x, pBScreen.y)
+      ) / 3;
+      const shadowDelta = baseTone - sampledLuma;
+      if (shadowDelta < 0.035) {
+        continue;
+      }
+      const darkness = clamp01(shadowDelta / 0.44);
+
+      const c00 = quadPoint(worldFace, u0, v0);
+      const c10 = quadPoint(worldFace, u1, v0);
+      const c11 = quadPoint(worldFace, u1, v1);
+      const c01 = quadPoint(worldFace, u0, v1);
+
+      const screenPolygon = [c00, c10, c11, c01].map((point) => projectWorldToSvg(point, width, height));
+      if (polygonArea(screenPolygon) < minCellArea) {
+        continue;
+      }
+
+      cells.push({
+        points: screenPolygon.map((p) => ({ x: p.x, y: p.y })),
+        darkness,
+      });
+    }
+  }
+
+  return cells;
+}
+
+function getPolygonClipping() {
+  return window.polygonClipping || null;
+}
+
+function screenPointsToPcPolygon(screenPoints) {
+  const sanitized = sanitizeScreenPolygon(screenPoints);
+  if (!sanitized) {
+    return null;
+  }
+  return [
+    [
+      sanitized.map((point) => [point.x, point.y]),
+    ],
+  ];
+}
+
+function pcRingToScreenPoints(ring) {
+  return ring.map((point) => ({ x: point[0], y: point[1] }));
+}
+
+function polygonArea(points) {
+  let sum = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    sum += a.x * b.y - b.x * a.y;
+  }
+  return Math.abs(sum) * 0.5;
+}
+
+function multiPolygonToScreenPolygons(multiPolygon) {
+  const polygons = [];
+  if (!Array.isArray(multiPolygon)) {
+    return polygons;
+  }
+
+  for (const polygon of multiPolygon) {
+    if (!Array.isArray(polygon) || polygon.length === 0) {
+      continue;
+    }
+    const outer = polygon[0];
+    if (!Array.isArray(outer) || outer.length < 3) {
+      continue;
+    }
+    const screenPoly = sanitizeScreenPolygon(pcRingToScreenPoints(outer));
+    if (!screenPoly || polygonArea(screenPoly) < 4) {
+      continue;
+    }
+    polygons.push(screenPoly);
+  }
+
+  return polygons;
+}
+
+function safePolygonOp(polygonClipping, operation, ...args) {
+  try {
+    return polygonClipping[operation](...args);
+  } catch {
+    return null;
+  }
+}
+
+function simplifyPolylineRdp(points, epsilon) {
+  if (!Array.isArray(points) || points.length <= 2) {
+    return points ? points.slice() : [];
+  }
+  const start = points[0];
+  const end = points[points.length - 1];
+  let maxDistance = -1;
+  let index = -1;
+
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const denom = Math.max(1e-8, Math.sqrt(dx * dx + dy * dy));
+
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const point = points[i];
+    const distance = Math.abs(dy * point.x - dx * point.y + end.x * start.y - end.y * start.x) / denom;
+    if (distance > maxDistance) {
+      maxDistance = distance;
+      index = i;
+    }
+  }
+
+  if (maxDistance <= epsilon || index < 0) {
+    return [start, end];
+  }
+
+  const left = simplifyPolylineRdp(points.slice(0, index + 1), epsilon);
+  const right = simplifyPolylineRdp(points.slice(index), epsilon);
+  return left.slice(0, -1).concat(right);
+}
+
+function simplifyClosedScreenPolygon(points, epsilon = 2.2) {
+  if (!Array.isArray(points) || points.length < 4) {
+    return points;
+  }
+  const open = points.concat([points[0]]);
+  const simplified = simplifyPolylineRdp(open, epsilon).slice(0, -1);
+  return sanitizeScreenPolygon(simplified) || points;
+}
+
+function buildFaceVisibleUnion(clippedFaces) {
+  const polygonClipping = getPolygonClipping();
+  if (!polygonClipping) {
+    return null;
+  }
+  let faceUnion = null;
+  for (const face of clippedFaces) {
+    for (const polygon of face.clippedScreenPolygons || []) {
+      const poly = screenPointsToPcPolygon(polygon);
+      if (!poly) {
+        continue;
+      }
+      faceUnion = faceUnion ? (safePolygonOp(polygonClipping, "union", faceUnion, poly) || faceUnion) : poly;
+    }
+  }
+  return faceUnion;
+}
+
+function withTemporaryShadowRenderState(includeShadows, callback) {
+  const previousShadowMapEnabled = renderer.shadowMap.enabled;
+  const previousKeyCastShadow = keyLight.castShadow;
+  const meshStates = [];
+
+  for (const object of sceneObjects) {
+    const mesh = object?.mesh;
+    if (!mesh || !mesh.isMesh) {
+      continue;
+    }
+    meshStates.push({
+      mesh,
+      castShadow: mesh.castShadow,
+      receiveShadow: mesh.receiveShadow,
+    });
+    if (!includeShadows) {
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+    }
+  }
+
+  renderer.shadowMap.enabled = includeShadows;
+  keyLight.castShadow = includeShadows;
+
+  try {
+    renderer.render(scene, camera);
+    return callback();
+  } finally {
+    renderer.shadowMap.enabled = previousShadowMapEnabled;
+    keyLight.castShadow = previousKeyCastShadow;
+    for (const state of meshStates) {
+      state.mesh.castShadow = state.castShadow;
+      state.mesh.receiveShadow = state.receiveShadow;
+    }
+    renderer.render(scene, camera);
+  }
+}
+
+function captureRendererPassImageData(sampleWidth, sampleHeight, includeShadows) {
+  return withTemporaryShadowRenderState(includeShadows, () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = sampleWidth;
+    canvas.height = sampleHeight;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) {
+      return null;
+    }
+    context.drawImage(renderer.domElement, 0, 0, sampleWidth, sampleHeight);
+    return context.getImageData(0, 0, sampleWidth, sampleHeight).data;
+  });
+}
+
+function closeBinaryMask(mask, width, height) {
+  const dilated = new Uint8Array(mask.length);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let on = 0;
+      for (let oy = -1; oy <= 1 && !on; oy += 1) {
+        for (let ox = -1; ox <= 1; ox += 1) {
+          const nx = x + ox;
+          const ny = y + oy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
+            continue;
+          }
+          if (mask[ny * width + nx]) {
+            on = 1;
+            break;
+          }
+        }
+      }
+      dilated[y * width + x] = on;
+    }
+  }
+
+  const eroded = new Uint8Array(mask.length);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let on = 1;
+      for (let oy = -1; oy <= 1 && on; oy += 1) {
+        for (let ox = -1; ox <= 1; ox += 1) {
+          const nx = x + ox;
+          const ny = y + oy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height || !dilated[ny * width + nx]) {
+            on = 0;
+            break;
+          }
+        }
+      }
+      eroded[y * width + x] = on;
+    }
+  }
+  return eroded;
+}
+
+function filterBinaryMaskComponents(mask, width, height, minPixels) {
+  const filtered = new Uint8Array(mask);
+  const visited = new Uint8Array(mask.length);
+  const queueX = [];
+  const queueY = [];
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const startIndex = y * width + x;
+      if (!filtered[startIndex] || visited[startIndex]) {
+        continue;
+      }
+      let count = 0;
+      const component = [];
+      queueX.length = 0;
+      queueY.length = 0;
+      queueX.push(x);
+      queueY.push(y);
+      visited[startIndex] = 1;
+      while (queueX.length > 0) {
+        const cx = queueX.pop();
+        const cy = queueY.pop();
+        const idx = cy * width + cx;
+        component.push(idx);
+        count += 1;
+        for (let oy = -1; oy <= 1; oy += 1) {
+          for (let ox = -1; ox <= 1; ox += 1) {
+            if (ox === 0 && oy === 0) continue;
+            const nx = cx + ox;
+            const ny = cy + oy;
+            if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
+              continue;
+            }
+            const nidx = ny * width + nx;
+            if (!filtered[nidx] || visited[nidx]) {
+              continue;
+            }
+            visited[nidx] = 1;
+            queueX.push(nx);
+            queueY.push(ny);
+          }
+        }
+      }
+      if (count < minPixels) {
+        for (const idx of component) {
+          filtered[idx] = 0;
+        }
+      }
+    }
+  }
+  return filtered;
+}
+
+function buildShadowMaskPcPolygon(mask, width, height, exportWidth, exportHeight) {
+  const polygonClipping = getPolygonClipping();
+  if (!polygonClipping) {
+    return null;
+  }
+  const cellWidth = exportWidth / width;
+  const cellHeight = exportHeight / height;
+  const rectangles = [];
+
+  for (let y = 0; y < height; y += 1) {
+    let x = 0;
+    while (x < width) {
+      const index = y * width + x;
+      if (!mask[index]) {
+        x += 1;
+        continue;
+      }
+      let end = x + 1;
+      while (end < width && mask[y * width + end]) {
+        end += 1;
+      }
+      rectangles.push([[
+        [x * cellWidth, y * cellHeight],
+        [end * cellWidth, y * cellHeight],
+        [end * cellWidth, (y + 1) * cellHeight],
+        [x * cellWidth, (y + 1) * cellHeight],
+      ]]);
+      x = end;
+    }
+  }
+
+  if (rectangles.length === 0) {
+    return null;
+  }
+
+  let unioned = null;
+  const chunkSize = 120;
+  for (let i = 0; i < rectangles.length; i += chunkSize) {
+    const chunk = rectangles.slice(i, i + chunkSize);
+    const chunkUnion = chunk.length === 1
+      ? chunk[0]
+      : safePolygonOp(polygonClipping, "union", ...chunk);
+    if (!chunkUnion) {
+      continue;
+    }
+    unioned = unioned ? (safePolygonOp(polygonClipping, "union", unioned, chunkUnion) || unioned) : chunkUnion;
+  }
+  return unioned;
+}
+
+function buildExperimentalRasterShadowExtraction(width, height, clippedFaces) {
+  const polygonClipping = getPolygonClipping();
+  if (!polygonClipping) {
+    return null;
+  }
+
+  const sampleScale = Math.min(1, 360 / Math.max(width, height));
+  const sampleWidth = Math.max(120, Math.round(width * sampleScale));
+  const sampleHeight = Math.max(90, Math.round(height * sampleScale));
+  const noShadowImage = captureRendererPassImageData(sampleWidth, sampleHeight, false);
+  const withShadowImage = captureRendererPassImageData(sampleWidth, sampleHeight, true);
+  if (!noShadowImage || !withShadowImage) {
+    return null;
+  }
+
+  const mask = new Uint8Array(sampleWidth * sampleHeight);
+  for (let i = 0; i < mask.length; i += 1) {
+    const offset = i * 4;
+    const noShadowLuma = (0.2126 * noShadowImage[offset] + 0.7152 * noShadowImage[offset + 1] + 0.0722 * noShadowImage[offset + 2]) / 255;
+    const withShadowLuma = (0.2126 * withShadowImage[offset] + 0.7152 * withShadowImage[offset + 1] + 0.0722 * withShadowImage[offset + 2]) / 255;
+    const delta = noShadowLuma - withShadowLuma;
+    mask[i] = delta > shadowExportSettings.deltaThreshold ? 1 : 0;
+  }
+
+  const closedMask = closeBinaryMask(mask, sampleWidth, sampleHeight);
+  const filteredMask = filterBinaryMaskComponents(
+    closedMask,
+    sampleWidth,
+    sampleHeight,
+    Math.max(8, Math.round(sampleWidth * sampleHeight * shadowExportSettings.minComponentRatio)),
+  );
+  const shadowMaskPoly = buildShadowMaskPcPolygon(filteredMask, sampleWidth, sampleHeight, width, height);
+  if (!shadowMaskPoly) {
+    return null;
+  }
+
+  const faceUnion = buildFaceVisibleUnion(clippedFaces);
+  const cubeShadowPart = faceUnion ? safePolygonOp(polygonClipping, "intersection", shadowMaskPoly, faceUnion) : null;
+  const floorShadowPart = faceUnion ? (safePolygonOp(polygonClipping, "difference", shadowMaskPoly, faceUnion) || shadowMaskPoly) : shadowMaskPoly;
+
+  return {
+    floorPolygons: multiPolygonToScreenPolygons(floorShadowPart)
+      .map((polygon) => simplifyClosedScreenPolygon(polygon, shadowExportSettings.simplifyFloor))
+      .filter((polygon) => polygon.length >= 3),
+    cubePolygons: multiPolygonToScreenPolygons(cubeShadowPart)
+      .map((polygon) => simplifyClosedScreenPolygon(polygon, shadowExportSettings.simplifyCube))
+      .filter((polygon) => polygon.length >= 3),
+    sampleWidth,
+    sampleHeight,
+  };
+}
+
+function buildShadowDebugFillLayer(floorPolygons, cubePolygons) {
+  if (!shadowExportSettings.debugFillOverlay) {
+    return "";
+  }
+  const floorFill = (floorPolygons || [])
+    .filter((polygon) => polygon.length >= 3)
+    .map((polygon) => `<polygon points="${pointsToSvgString(polygon)}" fill="${shadowExportSettings.debugFloorFill}" fill-opacity="${shadowExportSettings.debugFillOpacity}" stroke="none" data-layer="floorShadowDebugFill" />`)
+    .join("\n");
+  const cubeFill = (cubePolygons || [])
+    .filter((polygon) => polygon.length >= 3)
+    .map((polygon) => `<polygon points="${pointsToSvgString(polygon)}" fill="${shadowExportSettings.debugCubeFill}" fill-opacity="${shadowExportSettings.debugFillOpacity}" stroke="none" data-layer="cubeShadowDebugFill" />`)
+    .join("\n");
+  return `<g id="shadowDebugFill">${floorFill}\n${cubeFill}</g>`;
+}
+
+function clipFacesByScreenOcclusion(faces) {
+  const polygonClipping = getPolygonClipping();
+  if (!polygonClipping || faces.length === 0) {
+    return faces
+      .map((face) => {
+        const polygon = sanitizeScreenPolygon(face.screenPoints);
+        return polygon ? { ...face, clippedScreenPolygons: [polygon] } : null;
+      })
+      .filter(Boolean);
+  }
+
+  const nearToFar = faces.slice().sort((a, b) => a.depth - b.depth);
+  const clippedFaces = [];
+  let occlusion = null;
+
+  for (const face of nearToFar) {
+    const facePolygon = screenPointsToPcPolygon(face.screenPoints);
+    if (!facePolygon) {
+      continue;
+    }
+    let visiblePart = facePolygon;
+    if (occlusion) {
+      visiblePart = safePolygonOp(polygonClipping, "difference", facePolygon, occlusion);
+      if (!visiblePart) {
+        clippedFaces.push({
+          ...face,
+          clippedScreenPolygons: [sanitizeScreenPolygon(face.screenPoints)].filter(Boolean),
+        });
+        occlusion = safePolygonOp(polygonClipping, "union", occlusion, facePolygon) || occlusion;
+        continue;
+      }
+    }
+
+    const clippedScreenPolygons = multiPolygonToScreenPolygons(visiblePart);
+    if (clippedScreenPolygons.length > 0) {
+      clippedFaces.push({
+        ...face,
+        clippedScreenPolygons,
+      });
+    }
+
+    occlusion = occlusion ? (safePolygonOp(polygonClipping, "union", occlusion, facePolygon) || occlusion) : facePolygon;
+  }
+
+  clippedFaces.sort((a, b) => b.depth - a.depth);
+  const minimumExpected = Math.max(6, Math.floor(faces.length * 0.4));
+  if (clippedFaces.length < minimumExpected) {
+    return faces.map((face) => ({ ...face, clippedScreenPolygons: [face.screenPoints] }));
+  }
+  return clippedFaces;
+}
+
+function clipShadowsByFaceOcclusion(shadows, clippedFaces) {
+  const polygonClipping = getPolygonClipping();
+  if (!polygonClipping || shadows.length === 0) {
+    return shadows
+      .map((shadow) => {
+        const polygon = sanitizeScreenPolygon(shadow.screenPoints);
+        return polygon ? { ...shadow, clippedScreenPolygons: [polygon] } : null;
+      })
+      .filter(Boolean);
+  }
+
+  let faceOcclusion = null;
+  for (const face of clippedFaces) {
+    for (const polygon of face.clippedScreenPolygons || []) {
+      const poly = screenPointsToPcPolygon(polygon);
+      if (!poly) {
+        continue;
+      }
+      faceOcclusion = faceOcclusion ? (safePolygonOp(polygonClipping, "union", faceOcclusion, poly) || faceOcclusion) : poly;
+    }
+  }
+
+  const clippedShadows = [];
+  for (const shadow of shadows) {
+    const shadowPoly = screenPointsToPcPolygon(shadow.screenPoints);
+    if (!shadowPoly) {
+      continue;
+    }
+    const visiblePart = faceOcclusion ? (safePolygonOp(polygonClipping, "difference", shadowPoly, faceOcclusion) || shadowPoly) : shadowPoly;
+    const clippedScreenPolygons = multiPolygonToScreenPolygons(visiblePart);
+    if (clippedScreenPolygons.length === 0) {
+      continue;
+    }
+    clippedShadows.push({
+      ...shadow,
+      clippedScreenPolygons,
+    });
+  }
+
+  const minimumExpected = Math.max(8, Math.floor(shadows.length * 0.45));
+  if (clippedShadows.length < minimumExpected) {
+    return shadows.map((shadow) => ({ ...shadow, clippedScreenPolygons: [shadow.screenPoints] }));
+  }
+
+  return clippedShadows;
+}
+
+function clipFaceShadowCells(face) {
+  const polygonClipping = getPolygonClipping();
+  const cells = face.shadowCells || [];
+  const visiblePolygons = face.clippedScreenPolygons || [];
+  if (cells.length === 0 || visiblePolygons.length === 0) {
+    return [];
+  }
+  if (!polygonClipping) {
+    return cells;
+  }
+
+  let visibleUnion = null;
+  for (const polygon of visiblePolygons) {
+    const poly = screenPointsToPcPolygon(polygon);
+    if (!poly) {
+      continue;
+    }
+    visibleUnion = visibleUnion ? (safePolygonOp(polygonClipping, "union", visibleUnion, poly) || visibleUnion) : poly;
+  }
+  if (!visibleUnion) {
+    return [];
+  }
+
+  const clipped = [];
+  for (const cell of cells) {
+    const cellPoly = screenPointsToPcPolygon(cell.points);
+    if (!cellPoly) {
+      continue;
+    }
+    const intersection = safePolygonOp(polygonClipping, "intersection", cellPoly, visibleUnion);
+    if (!intersection) {
+      clipped.push(cell);
+      continue;
+    }
+    const polys = multiPolygonToScreenPolygons(intersection);
+    for (const polygon of polys) {
+      clipped.push({ points: polygon, darkness: cell.darkness });
+    }
+  }
+  return clipped;
+}
+
+function convexHullXZ(points) {
+  if (points.length <= 3) {
+    return points.slice();
+  }
+
+  const sorted = points
+    .slice()
+    .sort((a, b) => (a.x === b.x ? a.z - b.z : a.x - b.x));
+
+  const cross = (o, a, b) => (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x);
+  const lower = [];
+  for (const point of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], point) <= 0) {
+      lower.pop();
+    }
+    lower.push(point);
+  }
+
+  const upper = [];
+  for (let i = sorted.length - 1; i >= 0; i -= 1) {
+    const point = sorted[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], point) <= 0) {
+      upper.pop();
+    }
+    upper.push(point);
+  }
+
+  lower.pop();
+  upper.pop();
+  return lower.concat(upper);
+}
+
+function expandHullXZ(points, scale = 1.05, minOffset = 0.06) {
+  if (!Array.isArray(points) || points.length < 3) {
+    return points;
+  }
+  let cx = 0;
+  let cz = 0;
+  for (const p of points) {
+    cx += p.x;
+    cz += p.z;
+  }
+  cx /= points.length;
+  cz /= points.length;
+
+  return points.map((p) => {
+    const dx = p.x - cx;
+    const dz = p.z - cz;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.0001) {
+      return { ...p };
+    }
+    const targetLen = len * scale + minOffset;
+    const factor = targetLen / len;
+    return {
+      x: cx + dx * factor,
+      z: cz + dz * factor,
+    };
+  });
+}
+
+function buildShadowSamplePoints(vertices) {
+  const samples = vertices.slice();
+
+  // Include edge midpoints to better capture cast-shadow silhouette corners.
+  for (const [a, b] of CUBE_EDGE_PAIRS) {
+    const mid = vertices[a].clone().add(vertices[b]).multiplyScalar(0.5);
+    samples.push(mid);
+  }
+
+  // Include face centers to stabilize hull when cubes are strongly tilted.
+  for (const faceDef of CUBE_FACE_DEFS) {
+    const center = faceDef.indices
+      .map((index) => vertices[index])
+      .reduce((acc, p) => acc.add(p.clone()), new THREE.Vector3())
+      .multiplyScalar(0.25);
+    samples.push(center);
+  }
+
+  const cubeCenter = averagePoint(vertices);
+  samples.push(cubeCenter);
+  return samples;
+}
+
+function buildCubeShadowStrengthMap(faces) {
+  const map = new Map();
+  for (const face of faces) {
+    const current = map.get(face.cubeIndex) || {
+      minBrightness: 1,
+      maxShadowStrength: 0,
+    };
+    current.minBrightness = Math.min(current.minBrightness, clamp01(face.brightness));
+    current.maxShadowStrength = Math.max(current.maxShadowStrength, clamp01(face.shadowStrength || 0));
+    map.set(face.cubeIndex, current);
+  }
+  return map;
+}
+
+const DROP_SHADOW_HATCH_STYLE = 0.9;
+const DROP_SHADOW_HATCH_PRESET = {
+  brightness: 0.95,
+  hatchWidth: 1.25,
+  hatchJitter: 1.3,
+  hatchBend: -0.02,
+  hatchSpacing: 0.5,
+  hatchTrimRatio: 0.6,
+  hatchMinVisible: 12,
+  circleSpacing: 0.5,
+  circleRadius: 0.5,
+  circleJitter: 0.68,
+};
+
+function buildShadowHatchStyleForPolygon(polygon, darkness = 0, densityScale = 1) {
+  const dirs = hatchPrincipalDirections(polygon);
+  const hatchDir = hatchNormalize(dirs?.principal || { x: 1, y: 0 });
+  const sweepDir = hatchNormalize(dirs?.perpendicular || { x: 0, y: 1 });
+  const brightness = clamp01(DROP_SHADOW_HATCH_PRESET.brightness);
+  const area = Math.max(1, hatchPolygonArea(polygon));
+  const shortSide = Math.max(1, Math.min(
+    hatchPolygonBounds(polygon).maxX - hatchPolygonBounds(polygon).minX,
+    hatchPolygonBounds(polygon).maxY - hatchPolygonBounds(polygon).minY,
+  ));
+  const spacingBase = Math.max(4.5, Math.sqrt(area) * 0.16 + shortSide * 0.08);
+  const spacing = Math.max(4.0, spacingBase * Math.max(1, densityScale) * (1.15 - brightness * 0.25) * 1.8);
+
+  return {
+    hatchDir,
+    sweepDir,
+    style: {
+      spacing,
+      edgeInset: Math.min(0.5, shortSide * 0.12),
+      stroke: "#141414",
+      strokeOpacity: 0.05 + darkness * 0.08,
+      hatchParams: {
+        strokeWidth: DROP_SHADOW_HATCH_PRESET.hatchWidth,
+        jitter: DROP_SHADOW_HATCH_PRESET.hatchJitter,
+        bend: DROP_SHADOW_HATCH_PRESET.hatchBend,
+        trimRatio: DROP_SHADOW_HATCH_PRESET.hatchTrimRatio,
+        minVisible: DROP_SHADOW_HATCH_PRESET.hatchMinVisible,
+      },
+    },
+  };
+}
+
+function buildDropShadowHatchedPolygonSvg(shadow, polygon, hatchStyle = DROP_SHADOW_HATCH_STYLE) {
+  if (!Array.isArray(polygon) || polygon.length < 3) {
+    return "";
+  }
+  const styleAmount = clamp01(hatchStyle);
+  const { hatchDir, sweepDir, style: hatchStyleConfig } = buildShadowHatchStyleForPolygon(polygon, styleAmount, 1.1);
+
+  const single = buildStudioPolygonHatchStrokeSvg(
+    polygon,
+    hatchStyleConfig,
+    hatchDir,
+    sweepDir,
+    1,
+  );
+
+  return `<g data-layer="shadow" data-cube="${shadow.cubeIndex}" data-hatch-style="${styleAmount.toFixed(2)}">${single.svg}</g>`;
+}
+
+function buildDarkestShadowHatchedPolygonSvg(shadow, polygon, darkness, cubeStats) {
+  if (!Array.isArray(polygon) || polygon.length < 3) {
+    return "";
+  }
+  const { hatchDir, sweepDir, style: config } = buildShadowHatchStyleForPolygon(polygon, darkness, 0.85);
+
+  const single = buildStudioPolygonHatchStrokeSvg(polygon, config, hatchDir, sweepDir, 1);
+  return `<g data-layer="shadowDarkest" data-cube="${shadow.cubeIndex}" data-darkest-brightness="${cubeStats.minBrightness.toFixed(4)}" data-shadow-strength="${cubeStats.maxShadowStrength.toFixed(4)}">${single.svg}</g>`;
+}
+
+function buildFaceShadowCellHatchedSvg(face, cell) {
+  const polygon = cell?.points;
+  if (!Array.isArray(polygon) || polygon.length < 3) {
+    return "";
+  }
+  const darkness = clamp01(cell.darkness || 0);
+  const { hatchDir, sweepDir, style: config } = buildShadowHatchStyleForPolygon(polygon, darkness, 0.75);
+
+  const single = buildStudioPolygonHatchStrokeSvg(polygon, config, hatchDir, sweepDir, 1);
+  return `<g data-layer="faceShadow" data-cube="${face.cubeIndex}" data-face="${face.faceName}" data-shadow="${darkness.toFixed(4)}">${single.svg}</g>`;
+}
+
+function cubeWorldVertices(cube) {
+  const { mesh, edge } = cube;
+  return CUBE_LOCAL_VERTICES.map((vertex) => (
+    vertex.clone().multiplyScalar(edge).applyQuaternion(mesh.quaternion).add(mesh.position)
+  ));
+}
+
+function buildVisibleFaceData(width, height) {
+  const meshes = cubeObjects.map((cube) => cube.mesh);
+  const faces = [];
+  const lumaSampler = buildCanvasLumaSampler(width, height);
+
+  for (let cubeIndex = 0; cubeIndex < cubeObjects.length; cubeIndex += 1) {
+    const cube = cubeObjects[cubeIndex];
+    const vertices = cubeWorldVertices(cube);
+
+    for (const faceDef of CUBE_FACE_DEFS) {
+      const worldFace = faceDef.indices.map((index) => vertices[index]);
+      const faceCenter = averagePoint(worldFace);
+      const worldNormal = faceDef.normal.clone().applyQuaternion(cube.mesh.quaternion).normalize();
+      const cameraVector = camera.position.clone().sub(faceCenter);
+
+      if (worldNormal.dot(cameraVector) <= 0) {
+        continue;
+      }
+
+      if (!isFaceVisibleFromCamera(worldFace, faceCenter, cube.mesh, meshes)) {
+        continue;
+      }
+
+      const screenPoints = worldFace.map((point) => projectWorldToSvg(point, width, height));
+      const facePolygon = sanitizeScreenPolygon(screenPoints);
+      if (!facePolygon) {
+        continue;
+      }
+      const lightVisibilities = {
+        key: faceLightVisibility(worldFace, faceCenter, worldNormal, cube.mesh, meshes, keyLight.position),
+        fill: faceLightVisibility(worldFace, faceCenter, worldNormal, cube.mesh, meshes, fillLight.position),
+        rim: faceLightVisibility(worldFace, faceCenter, worldNormal, cube.mesh, meshes, rimLight.position),
+      };
+      const brightness = computeFaceBrightness(worldNormal, faceCenter, lightVisibilities);
+      const shadowStrength = clamp01(1 - (lightVisibilities.key * 0.82 + lightVisibilities.fill * 0.12 + lightVisibilities.rim * 0.06));
+      const baseTone = clamp01(0.3 + brightness * 0.68);
+      const shadowCells = buildFaceShadowCells(worldFace, cube.mesh, meshes, width, height, lumaSampler, baseTone);
+
+      faces.push({
+        cubeIndex,
+        faceName: faceDef.name,
+        brightness,
+        shadowStrength,
+        lightVisibilities,
+        shadowCells,
+        worldPoints: worldFace.map((point) => ({ x: point.x, y: point.y, z: point.z })),
+        screenPoints: facePolygon,
+        depth: faceCenter.distanceToSquared(camera.position),
+      });
+    }
+  }
+
+  faces.sort((a, b) => b.depth - a.depth);
+  return faces;
+}
+
+function buildShadowData(width, height) {
+  const targetPos = new THREE.Vector3();
+  keyLight.target.getWorldPosition(targetPos);
+  const lightDirection = targetPos.sub(keyLight.position).normalize();
+  if (Math.abs(lightDirection.y) < 0.0001) {
+    return [];
+  }
+
+  const shadows = [];
+
+  for (let cubeIndex = 0; cubeIndex < cubeObjects.length; cubeIndex += 1) {
+    const cube = cubeObjects[cubeIndex];
+    const vertices = cubeWorldVertices(cube);
+    const shadowSamples = buildShadowSamplePoints(vertices);
+    const groundPoints = [];
+
+    for (const sample of shadowSamples) {
+      const t = (SHADOW_PLANE_Y - sample.y) / lightDirection.y;
+      const hit = sample.clone().addScaledVector(lightDirection, t);
+      groundPoints.push({ x: hit.x, z: hit.z });
+    }
+
+    if (groundPoints.length < 3) {
+      continue;
+    }
+
+    const hull = expandHullXZ(convexHullXZ(groundPoints));
+    const worldHull = hull.map((point) => new THREE.Vector3(point.x, SHADOW_PLANE_Y + 0.002, point.z));
+    const screenHull = worldHull.map((point) => projectWorldToSvg(point, width, height));
+    const shadowPolygon = sanitizeScreenPolygon(screenHull);
+    if (!shadowPolygon) {
+      continue;
+    }
+
+    shadows.push({
+      cubeIndex,
+      worldPoints: worldHull.map((point) => ({ x: point.x, y: point.y, z: point.z })),
+      screenPoints: shadowPolygon,
+      depth: cube.mesh.position.distanceToSquared(camera.position),
+    });
+  }
+
+  shadows.sort((a, b) => b.depth - a.depth);
+  return shadows;
+}
+
+const PAPER_BG_PRESET_STORAGE_KEY = "paperBackgroundDebugPreset.v1";
+
+function readPaperBackgroundPresetFromStorage() {
+  try {
+    const raw = window.localStorage.getItem(PAPER_BG_PRESET_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+function buildPaperBackgroundForExport(width, height) {
+  const fallback = {
+    defs: "",
+    content: `<rect x="0" y="0" width="${width}" height="${height}" fill="#ffffff" />`,
+  };
+
+  if (typeof window === "undefined" || typeof window.PaperBackgroundTexture !== "function") {
+    return fallback;
+  }
+
+  try {
+    const tempSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const savedPreset = readPaperBackgroundPresetFromStorage() || {};
+
+    const texture = new window.PaperBackgroundTexture(tempSvg, {
+      ...savedPreset,
+      width,
+      height,
+    });
+    texture.render();
+
+    const defsNode = tempSvg.querySelector("defs");
+    const rootGroup = tempSvg.querySelector("#paperTextureRoot");
+    if (!rootGroup) {
+      return fallback;
+    }
+
+    return {
+      defs: defsNode ? defsNode.innerHTML : "",
+      content: rootGroup.outerHTML,
+    };
+  } catch (_error) {
+    return fallback;
+  }
+}
+
+function buildSceneSvgExport() {
+  const width = Math.max(640, Math.round(renderer.domElement.clientWidth || window.innerWidth || 1600));
+  const height = Math.max(360, Math.round(renderer.domElement.clientHeight || window.innerHeight || 900));
+  renderer.render(scene, camera);
+  const rawFaces = buildVisibleFaceData(width, height);
+  const rawShadows = buildShadowData(width, height);
+  const faces = clipFacesByScreenOcclusion(rawFaces);
+  const faceBrightnessNormalization = buildFaceBrightnessNormalization(faces);
+  const shadows = clipShadowsByFaceOcclusion(rawShadows, faces);
+  syncShadowSettingsFromUi();
+  const rasterShadows = shadowExportSettings.useRaster ? buildExperimentalRasterShadowExtraction(width, height, faces) : null;
+
+  const hatchedFaces = [];
+  const clipDefs = [];
+  const hatchDebugFaces = [];
+  faces.forEach((face, faceIndex) => {
+    (face.clippedScreenPolygons || []).forEach((polygon, polygonIndex) => {
+      const hatchedFace = buildHatchedFacePolygonSvg(face, polygon, faceIndex, polygonIndex, width, height, faceBrightnessNormalization);
+      clipDefs.push(hatchedFace.defs);
+      hatchedFaces.push(hatchedFace.content);
+      if (hatchedFace.debug) {
+        hatchDebugFaces.push(hatchedFace.debug);
+      }
+    });
+  });
+
+  const hatchDebugSummary = hatchDebugFaces.reduce((acc, item) => {
+    acc.totalFaces += 1;
+    acc.totalSegments += item.hatchSegments;
+    acc.totalPrimary += item.hatchPrimary;
+    acc.totalFallback += item.hatchFallback;
+    acc.totalCircles += item.hatchCircles;
+    if (item.hatchSegments <= 0 && item.hatchMode !== "none") {
+      acc.facesWithoutSegments += 1;
+      if (acc.examples.length < 12) {
+        acc.examples.push(`${item.cubeIndex}:${item.faceName} p${item.polygonIndex} hb=${item.hatchBrightness.toFixed(2)} raw=${item.brightness.toFixed(2)} sh=${item.shadowStrength.toFixed(2)} m=${item.hatchMode}`);
+      }
+    }
+    return acc;
+  }, {
+    totalFaces: 0,
+    totalSegments: 0,
+    totalPrimary: 0,
+    totalFallback: 0,
+    totalCircles: 0,
+    facesWithoutSegments: 0,
+    examples: [],
+  });
+
+  const shadowPolygons = rasterShadows
+    ? rasterShadows.floorPolygons.map((polygon, index) => buildDropShadowHatchedPolygonSvg({ cubeIndex: `raster-${index}` }, polygon, DROP_SHADOW_HATCH_STYLE)).join("\n")
+    : shadows.flatMap((shadow) => (
+      (shadow.clippedScreenPolygons || []).map((polygon) => (
+        buildDropShadowHatchedPolygonSvg(shadow, polygon, DROP_SHADOW_HATCH_STYLE)
+      ))
+    )).join("\n");
+
+  const cubeShadowStrengthMap = buildCubeShadowStrengthMap(faces);
+  const darkestShadowPolygons = rasterShadows ? "" : shadows.flatMap((shadow) => {
+    const cubeStats = cubeShadowStrengthMap.get(shadow.cubeIndex);
+    if (!cubeStats) {
+      return [];
+    }
+    const darkness = clamp01((1 - cubeStats.minBrightness) * 0.72 + cubeStats.maxShadowStrength * 0.45);
+    return (shadow.clippedScreenPolygons || []).map((polygon) => (
+      buildDarkestShadowHatchedPolygonSvg(shadow, polygon, darkness, cubeStats)
+    ));
+  }).join("\n");
+
+  const faceShadowPolygons = rasterShadows
+    ? rasterShadows.cubePolygons.map((polygon, index) => buildFaceShadowCellHatchedSvg({ cubeIndex: `raster-${index}`, faceName: "raster" }, { points: polygon, darkness: 0.95 })).join("\n")
+    : faces.flatMap((face) => (
+      clipFaceShadowCells(face)
+        .map((cell) => (
+          buildFaceShadowCellHatchedSvg(face, cell)
+        ))
+    )).join("\n");
+
+  const floorDebugPolygons = rasterShadows
+    ? rasterShadows.floorPolygons
+    : shadows.flatMap((shadow) => shadow.clippedScreenPolygons || []);
+  const cubeDebugPolygons = rasterShadows
+    ? rasterShadows.cubePolygons
+    : faces.flatMap((face) => clipFaceShadowCells(face).map((cell) => cell.points));
+  const shadowDebugFillLayer = buildShadowDebugFillLayer(floorDebugPolygons, cubeDebugPolygons);
+
+  const exportFaces = faces.map((face) => ({
+    ...face,
+    shadowCellCount: face.shadowCells ? face.shadowCells.length : 0,
+    shadowCells: undefined,
+  }));
+
+  const metadata = escapeXml(JSON.stringify({
+    camera: getCurrentView(),
+    width,
+    height,
+    hatchDebugFlags: {
+      debugExportHatch: DEBUG_EXPORT_HATCH,
+      debugExportHatchLabels: DEBUG_EXPORT_HATCH_LABELS,
+      debugExportHatchVerbose: DEBUG_EXPORT_HATCH_VERBOSE,
+    },
+    hatchDebugSummary,
+    shadowDetection: rasterShadows ? "raster-experimental" : "geometry",
+    faceBrightnessNormalization,
+    shadowDebugFillOverlay: shadowExportSettings.debugFillOverlay,
+    shadowSettings: {
+      useRaster: shadowExportSettings.useRaster,
+      deltaThreshold: shadowExportSettings.deltaThreshold,
+      minComponentRatio: shadowExportSettings.minComponentRatio,
+      simplifyFloor: shadowExportSettings.simplifyFloor,
+      simplifyCube: shadowExportSettings.simplifyCube,
+    },
+    hatchDebugFaces: DEBUG_EXPORT_HATCH_VERBOSE ? hatchDebugFaces : undefined,
+    rawFaces,
+    rawShadows,
+    faces: exportFaces,
+    shadows,
+  }));
+
+  const hatchDebugOverlay = DEBUG_EXPORT_HATCH
+    ? `<g id="hatchDebugOverlay"><rect x="10" y="10" width="530" height="68" fill="#ffffff" opacity="0.82" /><text x="18" y="30" fill="#111111" font-size="12" font-family="ui-monospace, Menlo, monospace">hatch debug: faces=${hatchDebugSummary.totalFaces} seg=${hatchDebugSummary.totalSegments} primary=${hatchDebugSummary.totalPrimary} fallback=${hatchDebugSummary.totalFallback} circles=${hatchDebugSummary.totalCircles}</text><text x="18" y="49" fill="#111111" font-size="12" font-family="ui-monospace, Menlo, monospace">no-segment(non-none)=${hatchDebugSummary.facesWithoutSegments}</text><text x="18" y="66" fill="#111111" font-size="11" font-family="ui-monospace, Menlo, monospace">${escapeXml((hatchDebugSummary.examples[0] || "example: none"))}</text></g>`
+    : "";
+
+  const paperBackground = buildPaperBackgroundForExport(width, height);
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
+<defs>${paperBackground.defs}\n${clipDefs.join("\n")}</defs>
+${paperBackground.content}
+${shadowDebugFillLayer}
+<g id="dropShadows">${shadowPolygons}</g>
+<g id="dropShadowsDarkest">${darkestShadowPolygons}</g>
+<g id="cubeFaces">${hatchedFaces.join("\n")}</g>
+<g id="faceShadows">${faceShadowPolygons}</g>
+${hatchDebugOverlay}
+<metadata>${metadata}</metadata>
+</svg>`;
+
+  return {
+    svg,
+    data: {
+      camera: getCurrentView(),
+      width,
+      height,
+      rawFaces,
+      rawShadows,
+      faces: exportFaces,
+      shadows,
+    },
+  };
+}
+
+function downloadTextAsFile(text, filename, mimeType) {
+  const blob = new Blob([text], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1200);
+}
+
+let fxFinalArtRendered = false;
+
+function finalizeFxhashArtwork(reason = "settled") {
+  if (!FXHASH_AUTO_FINALIZE || fxFinalArtRendered) {
+    return;
+  }
+  try {
+    const { svg, data } = buildSceneSvgExport();
+    window.lastCamogliSvgMarkup = svg;
+    window.lastCamogliSvgExport = data;
+
+    if (container) {
+      const host = document.createElement("div");
+      host.style.position = "fixed";
+      host.style.inset = "0";
+      host.style.display = "grid";
+      host.style.placeItems = "center";
+      host.style.background = "#ffffff";
+      host.innerHTML = svg;
+      const svgEl = host.querySelector("svg");
+      if (svgEl) {
+        svgEl.style.width = "100%";
+        svgEl.style.height = "100%";
+        svgEl.style.display = "block";
+        svgEl.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      }
+      container.innerHTML = "";
+      container.appendChild(host);
+    }
+
+    if (statusNode) {
+      statusNode.innerHTML = `<strong>Final artwork ready</strong> - ${reason}; ${data.faces.length} faces, ${data.shadows.length} shadows.`;
+    }
+
+    if (typeof $fx?.preview === "function") {
+      $fx.preview();
+    }
+
+    fxFinalArtRendered = true;
+  } catch (error) {
+    console.error("fxhash finalize failed", error);
+    const detail = error instanceof Error ? error.message : String(error);
+    updateStatus("Finalize failed", detail);
+  }
+}
+
+function exportSceneToSvg() {
+  try {
+    if (cubeObjects.length < CUBE_COUNT) {
+      updateStatus("Export blocked", `Wait for full spawn (${cubeObjects.length}/${CUBE_COUNT}).`);
+      return;
+    }
+    const { svg, data } = buildSceneSvgExport();
+    const timestamp = new Date().toISOString().replaceAll(":", "-");
+    window.lastCamogliSvgMarkup = svg;
+    downloadTextAsFile(svg, `camogli-cubes-${timestamp}.svg`, "image/svg+xml;charset=utf-8");
+    window.lastCamogliSvgExport = data;
+    updateStatus("SVG exported", `${data.faces.length} visible faces and ${data.shadows.length} drop shadows.`);
+  } catch (error) {
+    console.error("SVG export failed", error);
+    const detail = error instanceof Error ? error.message : String(error);
+    updateStatus("Export failed", `Could not build SVG from current camera view. ${detail}`);
+  }
+}
+
+function applyView(view) {
+  camera.position.set(view.camera.x, view.camera.y, view.camera.z);
+  controls.target.set(view.target.x, view.target.y, view.target.z);
+  controls.update();
+}
+
+function getCurrentView() {
+  return {
+    camera: {
+      x: camera.position.x,
+      y: camera.position.y,
+      z: camera.position.z,
+    },
+    target: {
+      x: controls.target.x,
+      y: controls.target.y,
+      z: controls.target.z,
+    },
+  };
+}
+
+function loadDefaultView() {
+  try {
+    const saved = window.localStorage.getItem(VIEW_STORAGE_KEY);
+    if (!saved) {
+      return FALLBACK_VIEW;
+    }
+    const parsed = JSON.parse(saved);
+    if (!parsed?.camera || !parsed?.target) {
+      return FALLBACK_VIEW;
+    }
+    return parsed;
+  } catch (error) {
+    return FALLBACK_VIEW;
+  }
+}
+
+function saveCurrentViewAsDefault() {
+  try {
+    const view = getCurrentView();
+    window.localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify(view));
+    updateStatus("View saved", "Current camera is now the default.");
+  } catch (error) {
+    updateStatus("Save failed", "Could not persist default view.");
+  }
+}
+
+function animate(now) {
+  if (freezeFrame) {
+    renderer.render(scene, camera);
+    return;
+  }
+
+  const deltaSeconds = Math.min((now - physicsStartedAt) / 1000, 1 / 30);
+  physicsStartedAt = now;
+
+  stepPhysics(deltaSeconds);
+  controls.update();
+  renderer.render(scene, camera);
+
+  if (pendingLayoutRestore && spawnComplete && cubeObjects.length >= CUBE_COUNT) {
+    let payload = null;
+    try {
+      const raw = window.localStorage.getItem(SCENE_LAYOUT_STORAGE_KEY);
+      payload = raw ? JSON.parse(raw) : null;
+    } catch (_error) {
+      payload = null;
+    }
+    if (payload && applySettledLayout(payload)) {
+      pendingLayoutRestore = false;
+      updateStatus("Layout restored", "Scene frozen; tweak params and export variants.");
+      return;
+    }
+    pendingLayoutRestore = false;
+    updateStatus("Restore failed", "Saved layout is missing or incompatible.");
+  }
+
+  if (allCubesSleeping()) {
+    settledSeconds += deltaSeconds;
+  } else {
+    settledSeconds = 0;
+  }
+
+  if (settledSeconds > 1.1) {
+    freezeFrame = true;
+    setWallDebugVisible(false);
+    updateStatus("Frozen frame", "All cubes have settled.");
+    renderer.render(scene, camera);
+    finalizeFxhashArtwork("settled");
+    return;
+  }
+
+  const elapsedSeconds = (now - simulationStartedAt) / 1000;
+  if (elapsedSeconds > 18) {
+    freezeFrame = true;
+    setWallDebugVisible(false);
+    updateStatus("Frozen frame", "Time limit reached; composition locked.");
+    renderer.render(scene, camera);
+    finalizeFxhashArtwork("time limit");
+    return;
+  }
+
+  if (!spawnComplete) {
+    updateStatus("Spawning", `${spawnedCount}/${CUBE_COUNT} cubes released.`);
+    animationFrameId = window.requestAnimationFrame(animate);
+    return;
+  }
+
+  const activeCount = cubeObjects.filter((object) => {
+    const body = object.body;
+    return body.sleepState !== CANNON.Body.SLEEPING && (body.velocity.lengthSquared() >= 0.025 || body.angularVelocity.lengthSquared() >= 0.02);
+  }).length;
+  updateStatus("Running physics", `${activeCount} cubes still moving.`);
+  animationFrameId = window.requestAnimationFrame(animate);
+}
+
+function focusCamera() {
+  applyView(loadDefaultView());
+  renderer.render(scene, camera);
+}
+
+function resetScene() {
+  window.location.reload();
+}
+
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.render(scene, camera);
+});
+
+resetButton?.addEventListener("click", resetScene);
+focusButton?.addEventListener("click", focusCamera);
+saveViewButton?.addEventListener("click", saveCurrentViewAsDefault);
+saveLayoutButton?.addEventListener("click", saveSettledLayout);
+restoreLayoutButton?.addEventListener("click", restoreSettledLayout);
+toggleWallsButton?.addEventListener("click", () => {
+  setWallDebugVisible(!wallsDebugVisible);
+});
+exportSvgButton?.addEventListener("click", exportSceneToSvg);
+exportGrayscaleSvgButton?.addEventListener("click", exportGrayscaleSceneToSvg);
+
+bindShadowSettingInputs();
+
+// Expose camera state for debugging/persistence
+window.getCameraState = () => getCurrentView();
+window.exportCamogliSvg = exportSceneToSvg;
+
+if (DEBUG_SVG_HATCHING_LAB) {
+  initSvgHatchingLab();
+} else {
+  buildScene();
+  focusCamera();
+  animationFrameId = window.requestAnimationFrame(animate);
+}
+
+// --- Grayscale SVG Export (legacy style) ---
+function buildGrayscaleSceneSvgExport() {
+  const width = Math.max(640, Math.round(renderer.domElement.clientWidth || window.innerWidth || 1600));
+  const height = Math.max(360, Math.round(renderer.domElement.clientHeight || window.innerHeight || 900));
+  renderer.render(scene, camera);
+  const rawFaces = buildVisibleFaceData(width, height);
+  const rawShadows = buildShadowData(width, height);
+  const faces = clipFacesByScreenOcclusion(rawFaces);
+  const shadows = clipShadowsByFaceOcclusion(rawShadows, faces);
+  syncShadowSettingsFromUi();
+  const rasterShadows = shadowExportSettings.useRaster ? buildExperimentalRasterShadowExtraction(width, height, faces) : null;
+
+  const facePolygons = faces.flatMap((face) => (
+    (face.clippedScreenPolygons || []).map((polygon) => (
+      `<polygon points="${pointsToSvgString(polygon)}" fill="none" stroke="#151515" stroke-opacity="0.36" stroke-width="0.85" data-layer="face" data-cube="${face.cubeIndex}" data-face="${face.faceName}" data-brightness="${face.brightness.toFixed(4)}" data-shadow="${face.shadowStrength.toFixed(4)}" data-tone="${faceToneFromLight(face).toFixed(4)}" />`
+    ))
+  )).join("\n");
+
+  const shadowPolygons = rasterShadows
+    ? rasterShadows.floorPolygons.map((polygon, index) => buildDropShadowHatchedPolygonSvg({ cubeIndex: `raster-${index}` }, polygon, DROP_SHADOW_HATCH_STYLE)).join("\n")
+    : shadows.flatMap((shadow) => (
+      (shadow.clippedScreenPolygons || []).map((polygon) => (
+        buildDropShadowHatchedPolygonSvg(shadow, polygon, DROP_SHADOW_HATCH_STYLE)
+      ))
+    )).join("\n");
+
+  const cubeShadowStrengthMap = buildCubeShadowStrengthMap(faces);
+  const darkestShadowPolygons = rasterShadows ? "" : shadows.flatMap((shadow) => {
+    const cubeStats = cubeShadowStrengthMap.get(shadow.cubeIndex);
+    if (!cubeStats) {
+      return [];
+    }
+    const darkness = clamp01((1 - cubeStats.minBrightness) * 0.72 + cubeStats.maxShadowStrength * 0.45);
+    return (shadow.clippedScreenPolygons || []).map((polygon) => (
+      buildDarkestShadowHatchedPolygonSvg(shadow, polygon, darkness, cubeStats)
+    ));
+  }).join("\n");
+
+  const faceShadowPolygons = rasterShadows
+    ? rasterShadows.cubePolygons.map((polygon, index) => buildFaceShadowCellHatchedSvg({ cubeIndex: `raster-${index}`, faceName: "raster" }, { points: polygon, darkness: 0.95 })).join("\n")
+    : faces.flatMap((face) => (
+      clipFaceShadowCells(face)
+        .map((cell) => (
+          buildFaceShadowCellHatchedSvg(face, cell)
+        ))
+    )).join("\n");
+
+  const floorDebugPolygons = rasterShadows
+    ? rasterShadows.floorPolygons
+    : shadows.flatMap((shadow) => shadow.clippedScreenPolygons || []);
+  const cubeDebugPolygons = rasterShadows
+    ? rasterShadows.cubePolygons
+    : faces.flatMap((face) => clipFaceShadowCells(face).map((cell) => cell.points));
+  const shadowDebugFillLayer = buildShadowDebugFillLayer(floorDebugPolygons, cubeDebugPolygons);
+
+  const exportFaces = faces.map((face) => ({
+    ...face,
+    shadowCellCount: face.shadowCells ? face.shadowCells.length : 0,
+    shadowCells: undefined,
+  }));
+
+  const metadata = escapeXml(JSON.stringify({
+    camera: getCurrentView(),
+    width,
+    height,
+    shadowDetection: rasterShadows ? "raster-experimental" : "geometry",
+    shadowDebugFillOverlay: shadowExportSettings.debugFillOverlay,
+    rawFaces,
+    rawShadows,
+    faces: exportFaces,
+    shadows,
+  }));
+
+  const paperBackground = buildPaperBackgroundForExport(width, height);
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
+<defs>${paperBackground.defs}</defs>
+${paperBackground.content}
+${shadowDebugFillLayer}
+<g id="dropShadows">${shadowPolygons}</g>
+<g id="dropShadowsDarkest">${darkestShadowPolygons}</g>
+<g id="cubeFaces">${facePolygons}</g>
+<g id="faceShadows">${faceShadowPolygons}</g>
+<metadata>${metadata}</metadata>
+</svg>`;
+
+  return {
+    svg,
+    data: {
+      camera: getCurrentView(),
+      width,
+      height,
+      rawFaces,
+      rawShadows,
+      faces: exportFaces,
+      shadows,
+    },
+  };
+}
+
+function exportGrayscaleSceneToSvg() {
+  try {
+    if (cubeObjects.length < CUBE_COUNT) {
+      updateStatus("Export blocked", `Wait for full spawn (${cubeObjects.length}/${CUBE_COUNT}).`);
+      return;
+    }
+    const { svg, data } = buildGrayscaleSceneSvgExport();
+    const timestamp = new Date().toISOString().replaceAll(":", "-");
+    downloadTextAsFile(svg, `camogli-cubes-grayscale-${timestamp}.svg`, "image/svg+xml;charset=utf-8");
+    updateStatus("SVG exported", `${data.faces.length} visible faces and ${data.shadows.length} drop shadows.`);
+  } catch (error) {
+    console.error("SVG export failed", error);
+    const detail = error instanceof Error ? error.message : String(error);
+    updateStatus("Export failed", `Could not build SVG from current camera view. ${detail}`);
+  }
+}
+
+// Grayscale export button is wired with the other controls above.

@@ -1,0 +1,281 @@
+<!-- npx live-server . --port=8000 --watch=noisy_paper_spike --no-browser -->
+<!-- http://localhost:8000/noisy_paper_spike/svg_filter_playground_3.html -->
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>SVG Noise Playground</title>
+
+        <style>
+        body {
+            margin: 0;
+            background: #f4f7f6;
+            overflow: hidden;
+        }
+
+        svg {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+    </style>
+    </head>
+    <body>
+
+        <svg id="paper" viewBox="0 0 1200 800">
+
+            <defs>
+
+                <filter id="paperFiber" x="-12%" y="-12%" width="124%"
+                    height="124%" color-interpolation-filters="sRGB">
+                    <feturbulence
+                        type="fractalNoise"
+                        baseFrequency="0.035 0.115"
+                        numOctaves="4"
+                        seed="11"
+                        result="fiberNoise" />
+
+                    <feturbulence
+                        type="fractalNoise"
+                        baseFrequency="0.010 0.022"
+                        numOctaves="3"
+                        seed="23"
+                        result="cloudNoise" />
+
+                    <feblend
+                        in="fiberNoise"
+                        in2="cloudNoise"
+                        mode="multiply"
+                        result="paperNoise" />
+
+                    <fecolormatrix
+                        in="paperNoise"
+                        type="saturate"
+                        values="0"
+                        result="monoPaperNoise" />
+
+                    <fecomponenttransfer in="monoPaperNoise">
+                        <fefuncr type="linear" slope="0.11" intercept="0.88" />
+                        <fefuncg type="linear" slope="0.10" intercept="0.89" />
+                        <fefuncb type="linear" slope="0.09" intercept="0.90" />
+                    </fecomponenttransfer>
+                </filter>
+
+                <filter id="cloudStains" x="-12%" y="-12%" width="124%"
+                    height="124%" color-interpolation-filters="sRGB">
+                    <feturbulence
+                        type="fractalNoise"
+                        baseFrequency="0.014 0.026"
+                        numOctaves="5"
+                        seed="41"
+                        result="stainNoise" />
+
+                    <fecolormatrix
+                        in="stainNoise"
+                        type="matrix"
+                        values="0 0 0 0 0
+                                0 0 0 0 0
+                                0 0 0 0 0
+                                0.78 0.78 0.78 0 -1.08"
+                        result="stainAlpha" />
+
+                    <fegaussianblur
+                        in="stainAlpha"
+                        stdDeviation="0.65"
+                        result="softStainAlpha" />
+
+                    <feflood
+                        flood-color="#202827"
+                        flood-opacity="0.62"
+                        result="stainColor" />
+
+                    <fecomposite
+                        in="stainColor"
+                        in2="softStainAlpha"
+                        operator="in" />
+                </filter>
+
+                <filter id="fineGrit" x="-12%" y="-12%" width="124%"
+                    height="124%" color-interpolation-filters="sRGB">
+                    <feturbulence
+                        type="turbulence"
+                        baseFrequency="0.52 0.70"
+                        numOctaves="3"
+                        seed="77"
+                        result="gritNoise" />
+
+                    <fecolormatrix
+                        in="gritNoise"
+                        type="matrix"
+                        values="0 0 0 0 0
+                                0 0 0 0 0
+                                0 0 0 0 0
+                                9 0 0 0 -6.25"
+                        result="gritAlpha" />
+
+                    <fecomponenttransfer in="gritAlpha" result="hardGritAlpha">
+                        <fefunca type="discrete"
+                            tableValues="0 0.08 0.24 0.82" />
+                    </fecomponenttransfer>
+
+                    <feflood
+                        flood-color="#182524"
+                        flood-opacity="0.66"
+                        result="gritColor" />
+
+                    <fecomposite
+                        in="gritColor"
+                        in2="hardGritAlpha"
+                        operator="in" />
+                </filter>
+
+                <filter id="charcoalFlecks" x="-12%" y="-12%" width="124%"
+                    height="124%" color-interpolation-filters="sRGB">
+                    <feturbulence
+                        type="turbulence"
+                        baseFrequency="0.27 0.41"
+                        numOctaves="4"
+                        seed="104"
+                        result="fleckNoise" />
+
+                    <fecolormatrix
+                        in="fleckNoise"
+                        type="matrix"
+                        values="0 0 0 0 0
+                                0 0 0 0 0
+                                0 0 0 0 0
+                                1.8 1.8 1.8 0 -2.36"
+                        result="fleckAlpha" />
+
+                    <fecomponenttransfer in="fleckAlpha"
+                        result="hardFleckAlpha">
+                        <fefunca type="table"
+                            tableValues="0 0.06 0.18 0.42 0.86" />
+                    </fecomponenttransfer>
+
+                    <feflood
+                        flood-color="#303a38"
+                        flood-opacity="0.58"
+                        result="fleckColor" />
+
+                    <fecomposite
+                        in="fleckColor"
+                        in2="hardFleckAlpha"
+                        operator="in" />
+                </filter>
+
+                <filter id="dirtyDust" x="-12%" y="-12%" width="124%"
+                    height="124%" color-interpolation-filters="sRGB">
+                    <feturbulence
+                        type="turbulence"
+                        baseFrequency="0.13 0.22"
+                        numOctaves="4"
+                        seed="59"
+                        result="dustNoise" />
+
+                    <fecolormatrix
+                        in="dustNoise"
+                        type="matrix"
+                        values="0 0 0 0 0
+                                0 0 0 0 0
+                                0 0 0 0 0
+                                1.1 1.1 1.1 0 -1.40"
+                        result="dustAlpha" />
+
+                    <fecomponenttransfer in="dustAlpha" result="softDustAlpha">
+                        <fefunca type="table" tableValues="0 0.16 0.30 0.54" />
+                    </fecomponenttransfer>
+
+                    <feflood
+                        flood-color="#525e5c"
+                        flood-opacity="0.55"
+                        result="dustColor" />
+
+                    <fecomposite
+                        in="dustColor"
+                        in2="softDustAlpha"
+                        operator="in" />
+                </filter>
+
+            </defs>
+
+            <rect
+                data-paper-layer
+                x="-125"
+                y="-83.333"
+                width="1450"
+                height="966.666"
+                fill="#f8faf8"
+                filter="url(#paperFiber)" />
+
+            <rect
+                data-paper-layer
+                x="-125"
+                y="-83.333"
+                width="1450"
+                height="966.666"
+                fill="#000000"
+                opacity="0.34"
+                filter="url(#cloudStains)" />
+
+            <rect
+                data-paper-layer
+                x="-125"
+                y="-83.333"
+                width="1450"
+                height="966.666"
+                fill="#000000"
+                opacity="0.78"
+                filter="url(#dirtyDust)" />
+
+            <rect
+                data-paper-layer
+                x="-125"
+                y="-83.333"
+                width="1450"
+                height="966.666"
+                fill="#000000"
+                opacity="0.80"
+                filter="url(#charcoalFlecks)" />
+
+            <rect
+                data-paper-layer
+                x="-125"
+                y="-83.333"
+                width="1450"
+                height="966.666"
+                fill="#000000"
+                opacity="0.68"
+                filter="url(#fineGrit)" />
+
+        </svg>
+
+        <script>
+            const svg = document.getElementById("paper");
+            const paperLayers = document.querySelectorAll("[data-paper-layer]");
+
+            function resizePaper() {
+                const width = window.innerWidth;
+                const height = window.innerHeight;
+                const overscan = 80;
+                const scale = 1 + (overscan * 2) / Math.min(width, height);
+                const rectWidth = width * scale;
+                const rectHeight = height * scale;
+
+                svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+
+                paperLayers.forEach((layer) => {
+                    layer.setAttribute("x", (width - rectWidth) / 2);
+                    layer.setAttribute("y", (height - rectHeight) / 2);
+                    layer.setAttribute("width", rectWidth);
+                    layer.setAttribute("height", rectHeight);
+                });
+            }
+
+            resizePaper();
+            window.addEventListener("resize", resizePaper);
+        </script>
+
+    </body>
+</html>
