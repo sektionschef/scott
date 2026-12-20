@@ -448,18 +448,18 @@ function _axisHashSeed(input) {
 function _axisWithSeededRandom(seed, run) {
   const seeded = _axisCreateSeededRandom(seed >>> 0);
   const originalMathRandom = Math.random;
-  const hadFx = typeof $fx !== "undefined" && $fx && typeof $fx.rand === "function";
-  const originalFxRandom = hadFx ? $fx.rand : null;
+  const hadSeed = typeof Seed !== "undefined" && Seed && typeof Seed.rand === "function";
+  const originalSeedRandom = hadSeed ? Seed.rand : null;
   Math.random = seeded;
-  if (hadFx) {
-    $fx.rand = seeded;
+  if (hadSeed) {
+    Seed.rand = seeded;
   }
   try {
     return run();
   } finally {
     Math.random = originalMathRandom;
-    if (hadFx && originalFxRandom) {
-      $fx.rand = originalFxRandom;
+    if (hadSeed && originalSeedRandom) {
+      Seed.rand = originalSeedRandom;
     }
   }
 }

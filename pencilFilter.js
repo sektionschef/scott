@@ -13,7 +13,7 @@ class pencilFilter {
         turbulence.setAttribute("type", "turbulence");
         turbulence.setAttribute("baseFrequency", "0.5"); //1 - 0.01, 1.5 , 2.5
         turbulence.setAttribute("numOctaves", "50");  // 6
-        turbulence.setAttribute("seed", `${Math.round($fx.rand() * 100)}`);
+        turbulence.setAttribute("seed", `${Math.round(Seed.rand() * 100)}`);
         turbulence.setAttribute("stitchTiles", "stitch");
         turbulence.setAttribute("x", "0%");
         turbulence.setAttribute("y", "0%");
