@@ -154,11 +154,6 @@ When `TEST == false`, visual stack is:
 - Change 3D export behavior and controls:
   - `camogli-3d.js`.
 
-## Packaging and Mirrors
-
-- `fxhash-camogli-package/` is a packaging-oriented copy of the 3D setup and utilities.
-- Keep this folder in sync when shipping fxhash-ready artifacts for that path.
-
 ## Known Oddities / Legacy Notes
 
 - The `pointInPolygon` implementation lives in `utilsSVG.js`.
