@@ -37,7 +37,19 @@ class BlueprintNew {
         var totalTileWidth = widthAB * 2;
         var totalTileHeight = (heightAB + cornerHeightAB) * 2;
 
-        // TODO: MERGE THE PARAMS IN THIS DATA
+        // Fixed parameters of the eight faces of one tile. Only the point lists
+        // change from tile to tile, so the loop below adds them per tile.
+        var faceParams = {
+            A: { order: 1, density: 3, grid: 1, fillColor: midtonelow, points: ["P1", "P2", "P3", "P4", "P5"] },
+            B: { order: 8, density: 6, grid: 2, fillColor: midtonehigh, points: ["P3", "P6", "P7", "P8", "P4"] },
+            C: { order: 2, density: 1, grid: 3, fillColor: lowlight, points: ["P2", "P9", "P10", "P3"] },
+            D: { order: 3, density: 13, grid: 4, fillColor: highlight, points: ["P10", "P11", "P12", "P6"] },
+            E: { order: 4, density: 6, grid: 5, fillColor: midtonehigh, points: ["P13", "P14", "P15", "P16", "P17"] },
+            F: { order: 5, density: 3, grid: 6, fillColor: midtonelow, points: ["P15", "P18", "P19", "P20", "P16"] },
+            G: { order: 6, density: 13, grid: 7, fillColor: highlight, points: ["P14", "P4", "P8", "P15"] },
+            H: { order: 7, density: 1, grid: 8, fillColor: lowlight, points: ["P8", "P7", "P21", "P18"] },
+        };
+
         this.data = {
             shapeBackground: {
                 background: {
@@ -121,131 +133,19 @@ class BlueprintNew {
                 this.P12 = [this.P2[0] + widthAB * 2, this.P2[1]]  // dirty hack
                 // // this.P5 = [this.P7[0] - widthAB * 2, this.P7[1]]  // dirty hack
 
-                var dataEntry = {
-                    A: {
-                        label: "A",
+                var dataEntry = {};
+                for (const [label, face] of Object.entries(faceParams)) {
+                    dataEntry[label] = {
+                        label: label,
                         shapeMaxLoop: 1,
-                        order: 1,
-                        density: 3,
+                        order: face.order,
+                        density: face.density,
                         colorAction: "blue",
-                        grid: 1,
-                        fillColor: midtonelow,
-                        pointList: [
-                            this.P1,
-                            this.P2,
-                            this.P3,
-                            this.P4,
-                            this.P5,
-                        ]
-                    },
-                    B: {
-                        label: "B",
-                        shapeMaxLoop: 1,
-                        order: 8,
-                        density: 6,
-                        colorAction: "blue",
-                        grid: 2,
-                        fillColor: midtonehigh,
-                        pointList: [
-                            this.P3,
-                            this.P6,
-                            this.P7,
-                            this.P8,
-                            this.P4,
-                        ]
-                    },
-                    C: {
-                        label: "C",
-                        shapeMaxLoop: 1,
-                        order: 2,
-                        density: 1,
-                        colorAction: "blue",
-                        grid: 3,
-                        fillColor: lowlight,
-                        pointList: [
-                            this.P2,
-                            this.P9,
-                            this.P10,
-                            this.P3,
-                        ]
-                    },
-                    D: {
-                        label: "D",
-                        shapeMaxLoop: 1,
-                        order: 3,
-                        density: 13,
-                        colorAction: "blue",
-                        grid: 4,
-                        fillColor: highlight,
-                        pointList: [
-                            this.P10,
-                            this.P11,
-                            this.P12,
-                            this.P6,
-                        ]
-                    },
-                    E: {
-                        label: "E",
-                        shapeMaxLoop: 1,
-                        order: 4,
-                        density: 6,
-                        colorAction: "blue",
-                        grid: 5,
-                        fillColor: midtonehigh,
-                        pointList: [
-                            this.P13,
-                            this.P14,
-                            this.P15,
-                            this.P16,
-                            this.P17,
-                        ]
-                    },
-                    F: {
-                        label: "F",
-                        shapeMaxLoop: 1,
-                        order: 5,
-                        density: 3,
-                        colorAction: "blue",
-                        grid: 6,
-                        fillColor: midtonelow,
-                        pointList: [
-                            this.P15,
-                            this.P18,
-                            this.P19,
-                            this.P20,
-                            this.P16,
-                        ]
-                    },
-                    G: {
-                        label: "G",
-                        shapeMaxLoop: 1,
-                        order: 6,
-                        density: 13,
-                        colorAction: "blue",
-                        grid: 7,
-                        fillColor: highlight,
-                        pointList: [
-                            this.P14,
-                            this.P4,
-                            this.P8,
-                            this.P15,
-                        ]
-                    },
-                    H: {
-                        label: "H",
-                        shapeMaxLoop: 1,
-                        order: 7,
-                        density: 1,
-                        colorAction: "blue",
-                        grid: 8,
-                        fillColor: lowlight,
-                        pointList: [
-                            this.P8,
-                            this.P7,
-                            this.P21,
-                            this.P18,
-                        ]
-                    },
+                        grid: face.grid,
+                        fillColor: face.fillColor,
+                        // reuse the point arrays so neighbouring faces share their corners
+                        pointList: face.points.map((name) => this[name]),
+                    };
                 }
 
                 this.data.shapes.push(dataEntry)
@@ -255,23 +155,23 @@ class BlueprintNew {
         // showDebugPolygon(this.data.shapeBackground.background.pointList, this.data.shapeBackground.background.fillColor, "none");
 
 
-        // FILTER FOR GROUP - TODO: NEW FUNCTION for this
-        var lowlevel = [];
-        for (var run of this.data.shapes) {
-            var container = {}
-            // console.log(run);
-            for (const [key, value] of Object.entries(run)) {
-                // console.log(key, value);
-                if (value.grid != this.group) {
-                    continue;
-                } else {
-                    container[key] = value
+        this.data.shapes = this.filterShapesByGroup(this.data.shapes, this.group);
+    }
+
+    // Keep only the faces whose grid matches the group. Returns one object per
+    // tile, holding the matching faces under their labels (A to H).
+    filterShapesByGroup(shapes, group) {
+        var filtered = [];
+        for (var tile of shapes) {
+            var container = {};
+            for (const [key, face] of Object.entries(tile)) {
+                if (face.grid == group) {
+                    container[key] = face;
                 }
             }
-            lowlevel.push(container);
+            filtered.push(container);
         }
-        this.data.shapes = lowlevel;
-        // console.log(this.data.shapes);
+        return filtered;
     }
 
     debugShowShapes() {
