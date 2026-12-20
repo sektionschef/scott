@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 -c \"import playwright\")",
+      "Bash(node -e \"require\\('playwright'\\)\")",
+      "Bash(google-chrome --headless --disable-gpu --no-sandbox --screenshot=/tmp/claude-1000/-home-stefan-Dropbox---Coding-scott/508e784b-ff6f-4eb2-a94a-12a6aa637855/scratchpad/graphite_texture2.png --window-size=1200,800 \"http://localhost:8000/noisy_paper_spike/graphite_paper_texture.html?nocache=$\\(date +%s\\)\")",
+      "Bash(python3 -c ' *)",
+      "Bash(pkill -f \"live-server . --port=8000\")",
+      "Bash(pkill -9 -f \"live-server\")",
+      "Bash(cd \"/home/stefan/Dropbox/♥ Coding/scott\" && ls vendor node_modules 2>/dev/null | head -20; which chromium chromium-browser google-chrome 2>/dev/null; ls ~/.cache/puppeteer 2>/dev/null)",
+      "Read(//home/stefan/.cache/**)",
+      "Bash(python3 -)",
+      "Bash(google-chrome --headless=new --disable-gpu --hide-scrollbars --window-size=2900,560 --screenshot=/tmp/claude-1000/-home-stefan-Dropbox---Coding-scott/9a5b7fea-88a7-4cd8-93ff-a2c04759a6fc/scratchpad/canvas2.png --dump-dom --virtual-time-budget=9000 http://localhost:3401/canvas_eval2.html)",
+      "Bash(google-chrome --headless=new --disable-gpu --hide-scrollbars --window-size=2200,570 --screenshot=/tmp/claude-1000/-home-stefan-Dropbox---Coding-scott/9a5b7fea-88a7-4cd8-93ff-a2c04759a6fc/scratchpad/canvas3.png --dump-dom --virtual-time-budget=9000 http://localhost:3401/canvas_eval2.html)",
+      "Bash(google-chrome --headless=new --disable-gpu --hide-scrollbars --window-size=2500,1100 --screenshot=/tmp/claude-1000/-home-stefan-Dropbox---Coding-scott/9a5b7fea-88a7-4cd8-93ff-a2c04759a6fc/scratchpad/canvas4.png --dump-dom --virtual-time-budget=9000 http://localhost:3401/canvas_eval2.html)",
+      "Bash(google-chrome --headless=new --disable-gpu --dump-dom --virtual-time-budget=6000 \"http://localhost:3402/noisy_paper_spike/svg_filter_playground_4.html\")",
+      "Bash(sh -c 'pkill -f \"http.server 340\" >/dev/null 2>&1; exit 0')",
+      "Bash(sh -c 'kill 52552 52556 2>/dev/null; sleep 0.3; pgrep -f \"http.server 34\" || echo \"servers stopped\"; exit 0')",
+      "Bash(sh -c 'pkill -f \"python3 -m http.server 3401\"; pkill -f \"python3 -m http.server 3402\"; sleep 0.5; ps -eo pid,args | grep \"http.server 34\" | grep -v grep || echo \"all test servers stopped\"; exit 0')",
+      "Bash(ps -eo pid,args)"
+    ]
+  }
+}
