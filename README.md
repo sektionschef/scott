@@ -28,7 +28,16 @@ python3 -m http.server 3301
   - disables the orbit controls, so dragging the live view cannot change the composition;
   - ignores studio presets saved in localStorage;
   - renders the final SVG once the cubes settle (or after 18 simulated seconds) and calls `abx.done()` and `$renderPreview()`.
+  - draws the artwork with the studio's sketch renderer (`buildReleaseArtworkSvg`), so the collector view and the studio show the same look.
 - `?cubeCount=` (6 to 80, default 30) overrides the cube count in release mode.
+
+## Standard look
+
+The default look is defined once in `camogli-3d.js` and used by the studio and the release render: `SVG_EXPORT_STUDIO_DEFAULT_GLOBALS` (hatching), `LAB_DEFAULT_PAPER_OPTIONS` (paper) and `exportVisualSettings` (frame, background, noise). Hatch mode and spacing of each face follow from its brightness (`studioDefaultHatchMode`, `studioDefaultSpacingForBrightness`), so they work for every hash.
+
+The parameters from the studio's "Copy Studio + Paper Params" button override these defaults when they are added to the URL. The exception is the per-face list (`studio=`): its ids belong to one composition, and the renderer takes face hatching from the brightness bins instead.
+
+The studio preset "Scott Default" is always built from these defaults. Save your own variants under another name.
 
 ## Files
 
