@@ -106,7 +106,9 @@ function resolveCubeCount() {
 }
 
 function readNumberParam(key, fallback, min = -Infinity, max = Infinity) {
-  const value = Number(searchParams.get(key));
+  const raw = searchParams.get(key);
+  // Number(null) is 0, so a missing parameter must not reach Number().
+  const value = raw === null ? Number.NaN : Number(raw);
   if (!Number.isFinite(value)) {
     return fallback;
   }
@@ -115,7 +117,7 @@ function readNumberParam(key, fallback, min = -Infinity, max = Infinity) {
 
 const HATCH_SEED_MIN = 1;
 const HATCH_SEED_MAX = 2147483646;
-const HATCH_SEED_DEFAULT = Math.round(readNumberParam("hatchSeed", 12345, HATCH_SEED_MIN, HATCH_SEED_MAX));
+const HATCH_SEED_DEFAULT = Math.round(readNumberParam("hatchSeed", 1, HATCH_SEED_MIN, HATCH_SEED_MAX));
 
 function sanitizeIntegerSeed(value, fallback = HATCH_SEED_DEFAULT) {
   const numeric = Number(value);
@@ -148,10 +150,10 @@ function withSeededMathRandom(seed, callback) {
 
 const shadowExportSettings = {
   useRaster: EXPERIMENTAL_RASTER_SHADOW_EXPORT,
-  deltaThreshold: readNumberParam("shadowDelta", 0.028, 0.005, 0.08),
-  minComponentRatio: readNumberParam("shadowMinComp", 0.00012, 0.00002, 0.002),
-  simplifyFloor: readNumberParam("shadowSimplifyFloor", 2.4, 0.5, 8),
-  simplifyCube: readNumberParam("shadowSimplifyCube", 2.2, 0.5, 8),
+  deltaThreshold: readNumberParam("shadowDelta", 0.005, 0.005, 0.08),
+  minComponentRatio: readNumberParam("shadowMinComp", 0.00002, 0.00002, 0.002),
+  simplifyFloor: readNumberParam("shadowSimplifyFloor", 0.5, 0.5, 8),
+  simplifyCube: readNumberParam("shadowSimplifyCube", 0.5, 0.5, 8),
   debugFillOverlay: searchParams.get("shadowDebugFill") === "1",
   debugFloorFill: "#1db55a",
   debugCubeFill: "#d64040",
@@ -187,6 +189,24 @@ const EXPORT_FRAME_PX = 36;
 const EXPORT_FRAME_COLOR = "#f2f2f2";
 const EXPORT_BACKGROUND_COLOR = "#121212";
 const EXPORT_CUBE_FILL_COLOR = "rgba(217, 217, 217, 1)";
+// Standard paper look. Width and height are replaced by the actual frame size.
+const LAB_DEFAULT_PAPER_OPTIONS = {
+  width: 1920,
+  height: 1047,
+  paperColor: "#f2f0e9",
+  seedA: 398,
+  seedB: 253,
+  grainFreq: 2.2,
+  grainOpacity: 0.73,
+  stainFreq: 0.024,
+  stainOpacity: 0.11,
+  stainBlobFreq: 0.014,
+  stainBlobOpacity: 0.04,
+  stainBlobBlur: 9.2,
+  stainMixMode: "overlay",
+  softBlur: 0.4,
+  contrast: 1.16,
+};
 
 function sanitizeHexColor(value, fallback) {
   if (typeof value !== "string") {
@@ -240,10 +260,10 @@ const exportVisualSettings = {
   backgroundColor: sanitizeHexColor(searchParams.get("bgColor"), EXPORT_BACKGROUND_COLOR),
   cubeFillColor: sanitizeSvgColor(searchParams.get("cubeFillColor"), EXPORT_CUBE_FILL_COLOR),
   noiseEnabled: searchParams.get("noiseEnabled") === "1",
-  noiseOpacity: readNumberParam("noiseOpacity", 0.06, 0, 0.6),
-  noiseFrequency: readNumberParam("noiseFrequency", 0.9, 0.05, 3),
-  noiseOctaves: Math.round(readNumberParam("noiseOctaves", 2, 1, 5)),
-  noiseSeed: Math.round(readNumberParam("noiseSeed", 17, 1, 9999)),
+  noiseOpacity: readNumberParam("noiseOpacity", 0, 0, 0.6),
+  noiseFrequency: readNumberParam("noiseFrequency", 0.05, 0.05, 3),
+  noiseOctaves: Math.round(readNumberParam("noiseOctaves", 1, 1, 5)),
+  noiseSeed: Math.round(readNumberParam("noiseSeed", 1, 1, 9999)),
 };
 
 function buildSvgNoiseLayer(width, height, idPrefix, visualOptions = {}) {
@@ -456,7 +476,7 @@ const materials = {
 };
 
 function applyLivePaperMaterialColors() {
-  const paperPreset = readPaperBackgroundPresetFromStorage() || {};
+  const paperPreset = { ...LAB_DEFAULT_PAPER_OPTIONS, ...readPaperBackgroundPresetFromStorage() };
   const base = new THREE.Color(resolvePaperColor(paperPreset, "#d8d6ce"));
   const darker = base.clone().offsetHSL(0, 0, -0.08);
   const lighter = base.clone().offsetHSL(0, 0, 0.04);
@@ -1180,6 +1200,24 @@ function studioDefaultSpacingForBrightness(brightness) {
   return 0.5;
 }
 
+function createDefaultBrightnessProfile() {
+  const bins = [];
+  for (let bin = 0; bin < 10; bin += 1) {
+    const mid = (bin + 0.5) / 10;
+    bins.push({
+      bin,
+      hatchMode: studioDefaultHatchMode(mid),
+      hatchSpacing: studioDefaultSpacingForBrightness(mid),
+      circleSpacing: studioDefaultSpacingForBrightness(mid),
+      hatchColor: null,
+    });
+  }
+  return {
+    version: 1,
+    bins,
+  };
+}
+
 function profileBinIndexFromBrightness(brightness) {
   const normalized = clamp01(Number(brightness) || 0);
   return Math.max(0, Math.min(9, Math.floor(Math.min(0.999999, normalized) * 10)));
@@ -1260,23 +1298,16 @@ function normalizeFaceBrightness(value, normalization) {
   return clamp01((clamped - normalization.min) / normalization.range);
 }
 
+// Standard hatching look, shared by the studio, the exports and release mode.
 const SVG_EXPORT_STUDIO_DEFAULT_GLOBALS = {
   hatchWidth: 1.0,
-  hatchJitter: 1.5,
-  hatchBend: -0.05,
+  hatchJitter: 1.85,
+  hatchBend: -0.02,
   hatchSeed: HATCH_SEED_DEFAULT,
   hatchEdgeInset: null,
-  hatchTrimRatio: 0.42,
-  hatchMinVisible: 4,
-  circleRadius: 0.5,
-  circleJitter: 1.0,
-};
-
-const SVG_EXPORT_STUDIO_CASE_GLOBALS = {
-  hatchWidth: 1.0,
-  hatchJitter: 1.5,
-  hatchBend: -0.05,
-  circleRadius: 0.5,
+  hatchTrimRatio: 0.06,
+  hatchMinVisible: 0,
+  circleRadius: 0.25,
   circleJitter: 1.0,
 };
 
@@ -1296,16 +1327,18 @@ function sanitizeStudioParamValue(value, fallback, min = null, max = null) {
 function parseStudioGlobalsFromUrl(search) {
   const globals = { ...SVG_EXPORT_STUDIO_DEFAULT_GLOBALS };
 
+  // Number(null) is 0, so a missing parameter must not reach Number().
+  const readNumber = (key) => (search.get(key) === null ? Number.NaN : Number(search.get(key)));
   const direct = {
-    hatchWidth: Number(search.get("hatchWidth")),
-    hatchJitter: Number(search.get("hatchJitter")),
-    hatchBend: Number(search.get("hatchBend")),
-    hatchSeed: Number(search.get("hatchSeed")),
-    hatchTrimRatio: Number(search.get("hatchTrimRatio")),
-    hatchMinVisible: Number(search.get("hatchMinVisible")),
-    circleRadius: Number(search.get("circleRadius")),
-    circleJitter: Number(search.get("circleJitter")),
-    hatchEdgeInset: search.get("hatchEdgeInset") === null ? null : Number(search.get("hatchEdgeInset")),
+    hatchWidth: readNumber("hatchWidth"),
+    hatchJitter: readNumber("hatchJitter"),
+    hatchBend: readNumber("hatchBend"),
+    hatchSeed: readNumber("hatchSeed"),
+    hatchTrimRatio: readNumber("hatchTrimRatio"),
+    hatchMinVisible: readNumber("hatchMinVisible"),
+    circleRadius: readNumber("circleRadius"),
+    circleJitter: readNumber("circleJitter"),
+    hatchEdgeInset: search.get("hatchEdgeInset") === null ? null : readNumber("hatchEdgeInset"),
   };
 
   globals.hatchWidth = sanitizeStudioParamValue(direct.hatchWidth, globals.hatchWidth, 0.2, 3);
@@ -1371,10 +1404,7 @@ function parseStudioGlobalsFromUrl(search) {
   return globals;
 }
 
-const SVG_EXPORT_STUDIO_GLOBALS = {
-  ...parseStudioGlobalsFromUrl(searchParams),
-  ...SVG_EXPORT_STUDIO_CASE_GLOBALS,
-};
+const SVG_EXPORT_STUDIO_GLOBALS = parseStudioGlobalsFromUrl(searchParams);
 
 function hatchPolygonCentroid(points) {
   let x = 0;
@@ -2297,34 +2327,10 @@ function decodeStudioPayloadFromSearch(search) {
   }
 }
 
+const BUILT_IN_PRESET_NAME = "Scott Default";
 const LAB_PRESETS_STORAGE_KEY = "camogli3d.exportStudio.namedPresets.v1";
-const LAB_DEFAULT_GLOBALS = {
-  hatchWidth: 1.0,
-  hatchJitter: 1.85,
-  hatchBend: -0.02,
-  hatchSeed: HATCH_SEED_DEFAULT,
-  hatchTrimRatio: 0.06,
-  hatchMinVisible: 0,
-  circleRadius: 0.25,
-  circleJitter: 1.0,
-};
-const LAB_DEFAULT_PAPER_OPTIONS = {
-  width: 1920,
-  height: 1047,
-  paperColor: "#d8d6ce",
-  seedA: 368,
-  seedB: 253,
-  grainFreq: 2.2,
-  grainOpacity: 0.71,
-  stainFreq: 0.016,
-  stainOpacity: 0.6,
-  stainBlobFreq: 0.005,
-  stainBlobOpacity: 0.22,
-  stainBlobBlur: 6.5,
-  stainMixMode: "overlay",
-  softBlur: 0.4,
-  contrast: 0.92,
-};
+// Standard look plus any URL overrides, as they are when the page loads.
+const LAB_DEFAULT_GLOBALS = { ...SVG_EXPORT_STUDIO_GLOBALS };
 const LAB_DEFAULT_VISUAL_OPTIONS = {
   frameColor: exportVisualSettings.frameColor,
   backgroundColor: exportVisualSettings.backgroundColor,
@@ -2387,6 +2393,14 @@ function renderSvgHatch3DPreview(svgNode, parsedScene, labGlobals, labState, onS
     const brightnessProfile = labState?.brightnessProfile || null;
     const studioState = labState?.studioState;
     const sideById = new Map((studioState?.sides || []).map((side) => [side.id, side]));
+    // Highlight and click target; only the studio needs them, not the final artwork.
+    const selectionOverlay = (pts, id) => {
+      if (typeof onSelectFace !== "function") {
+        return "";
+      }
+      const isSelected = Boolean(studioState && studioState.selectedFaceId === id);
+      return `<polygon points="${pts}" fill="none" stroke="${isSelected ? "#d6a65f" : "none"}" stroke-width="${isSelected ? "2.2" : "0"}" pointer-events="none" /><polygon points="${pts}" fill="rgba(0,0,0,0.001)" stroke="none" data-face-hit="1" data-face-id="${id}" style="cursor:pointer;" />`;
+    };
     const paperOptions = labState?.paperOptions || {};
     const paperBackground = buildPaperBackgroundForLab(width, height, paperOptions);
     const cubeFillColor = resolveCubeFillColorFromPaper(paperOptions, EXPORT_CUBE_FILL_COLOR);
@@ -2421,10 +2435,7 @@ function renderSvgHatch3DPreview(svgNode, parsedScene, labGlobals, labState, onS
       const style = buildStudioFaceHatchStyle(pseudoFace, polygon, labGlobals, null, side, brightnessProfile);
       const { svg: hatchSvg } = buildStudioHatchSvgForFacePolygon(pseudoFace, polygon, style);
       const pts = polygon.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
-      const isSelected = Boolean(studioState && studioState.selectedFaceId === sideId);
-      const highlightStroke = isSelected ? "#d6a65f" : "none";
-      const highlightWidth = isSelected ? "2.2" : "0";
-      html += `<g data-face-id="${sideId}"><polygon points="${pts}" fill="none" stroke="none" />${hatchSvg}<polygon points="${pts}" fill="none" stroke="${highlightStroke}" stroke-width="${highlightWidth}" pointer-events="none" /><polygon points="${pts}" fill="rgba(0,0,0,0.001)" stroke="none" data-face-hit="1" data-face-id="${sideId}" style="cursor:pointer;" /></g>`;
+      html += `<g data-face-id="${sideId}"><polygon points="${pts}" fill="none" stroke="none" />${hatchSvg}${selectionOverlay(pts, sideId)}</g>`;
     }
 
     for (let index = 0; index < cubeShadowPolygons.length; index += 1) {
@@ -2440,10 +2451,7 @@ function renderSvgHatch3DPreview(svgNode, parsedScene, labGlobals, labState, onS
       const style = buildStudioFaceHatchStyle(pseudoFace, polygon, labGlobals, null, side, brightnessProfile);
       const { svg: hatchSvg } = buildStudioHatchSvgForFacePolygon(pseudoFace, polygon, style);
       const pts = polygon.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
-      const isSelected = Boolean(studioState && studioState.selectedFaceId === sideId);
-      const highlightStroke = isSelected ? "#d6a65f" : "none";
-      const highlightWidth = isSelected ? "2.2" : "0";
-      html += `<g data-face-id="${sideId}"><polygon points="${pts}" fill="none" stroke="none" />${hatchSvg}<polygon points="${pts}" fill="none" stroke="${highlightStroke}" stroke-width="${highlightWidth}" pointer-events="none" /><polygon points="${pts}" fill="rgba(0,0,0,0.001)" stroke="none" data-face-hit="1" data-face-id="${sideId}" style="cursor:pointer;" /></g>`;
+      html += `<g data-face-id="${sideId}"><polygon points="${pts}" fill="none" stroke="none" />${hatchSvg}${selectionOverlay(pts, sideId)}</g>`;
     }
 
     for (let index = 0; index < faces.length; index += 1) {
@@ -2452,10 +2460,7 @@ function renderSvgHatch3DPreview(svgNode, parsedScene, labGlobals, labState, onS
       const style = buildStudioFaceHatchStyle(face, face.polygon, labGlobals, brightnessNormalization, null, brightnessProfile);
       const { svg: hatchSvg } = buildStudioHatchSvgForFacePolygon(face, face.polygon, style);
       const pts = face.polygon.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
-      const isSelected = Boolean(studioState && studioState.selectedFaceId === faceId);
-      const highlightStroke = isSelected ? "#d6a65f" : "none";
-      const highlightWidth = isSelected ? "2.2" : "0";
-      html += `<g data-face-id="${faceId}"><polygon points="${pts}" fill="${cubeFillColor}" stroke="none" />${hatchSvg}<polygon points="${pts}" fill="none" stroke="${highlightStroke}" stroke-width="${highlightWidth}" pointer-events="none" /><polygon points="${pts}" fill="rgba(0,0,0,0.001)" stroke="none" data-face-hit="1" data-face-id="${faceId}" style="cursor:pointer;" /></g>`;
+      html += `<g data-face-id="${faceId}"><polygon points="${pts}" fill="${cubeFillColor}" stroke="none" />${hatchSvg}${selectionOverlay(pts, faceId)}</g>`;
     }
 
     html += `${paperTopOverlay}</g>${noiseParts.content}${frameParts.after}${frameParts.overlay}`;
@@ -2473,6 +2478,20 @@ function renderSvgHatch3DPreview(svgNode, parsedScene, labGlobals, labState, onS
       });
     }
   });
+}
+
+// Release artwork: the studio's sketch with its default settings, so that the
+// collector view and the studio show the same look.
+function buildReleaseArtworkSvg(exportData) {
+  const parsedScene = buildLabSceneFromExportData(exportData);
+  const svgNode = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  renderSvgHatch3DPreview(svgNode, parsedScene, LAB_DEFAULT_GLOBALS, {
+    studioState: buildLabStudioState(parsedScene),
+    brightnessProfile: createDefaultBrightnessProfile(),
+    paperOptions: { ...LAB_DEFAULT_PAPER_OPTIONS, ...decodePaperPresetFromSearch(searchParams) },
+    visualOptions: LAB_DEFAULT_VISUAL_OPTIONS,
+  });
+  return new XMLSerializer().serializeToString(svgNode);
 }
 
 function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
@@ -2624,24 +2643,6 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     labState.paperOptions = {
       ...labState.paperOptions,
       ...presetFromSearch,
-    };
-  }
-
-  function createDefaultBrightnessProfile() {
-    const bins = [];
-    for (let bin = 0; bin < 10; bin += 1) {
-      const mid = (bin + 0.5) / 10;
-      bins.push({
-        bin,
-        hatchMode: studioDefaultHatchMode(mid),
-        hatchSpacing: studioDefaultSpacingForBrightness(mid),
-        circleSpacing: studioDefaultSpacingForBrightness(mid),
-        hatchColor: null,
-      });
-    }
-    return {
-      version: 1,
-      bins,
     };
   }
 
@@ -3291,63 +3292,43 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   const sceneActions = document.createElement("div");
   sceneActions.style.cssText = "display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;";
 
-  function readPresetStore() {
-    const studioPayloadFromSearch = decodeStudioPayloadFromSearch(searchParams);
-    const paperPresetFromSearch = decodePaperPresetFromSearch(searchParams);
-    const visualDefaultsFromSearch = {
-      frameColor: sanitizeHexColor(searchParams.get("frameColor"), LAB_DEFAULT_VISUAL_OPTIONS.frameColor),
-      backgroundColor: sanitizeHexColor(searchParams.get("bgColor"), LAB_DEFAULT_VISUAL_OPTIONS.backgroundColor),
+  // Always built from the code and the URL, so that a copy saved in
+  // localStorage cannot keep an outdated standard look alive.
+  function buildBuiltInPreset() {
+    return {
+      name: BUILT_IN_PRESET_NAME,
+      builtIn: true,
+      globals: { ...LAB_DEFAULT_GLOBALS },
+      paperOptions: {
+        ...LAB_DEFAULT_PAPER_OPTIONS,
+        ...decodePaperPresetFromSearch(searchParams),
+      },
+      visualOptions: { ...LAB_DEFAULT_VISUAL_OPTIONS },
+      brightnessProfile: cloneBrightnessProfile(labState.brightnessProfile),
+      studioPayload: decodeStudioPayloadFromSearch(searchParams),
     };
+  }
 
+  function readPresetStore() {
+    let stored = null;
     try {
-      const raw = window.localStorage.getItem(LAB_PRESETS_STORAGE_KEY);
-      if (!raw) {
-        return {
-          defaultPresetName: "Scott Default",
-          presets: [
-            {
-              name: "Scott Default",
-              globals: { ...LAB_DEFAULT_GLOBALS },
-              paperOptions: {
-                ...LAB_DEFAULT_PAPER_OPTIONS,
-                ...(paperPresetFromSearch || {}),
-              },
-              visualOptions: {
-                ...LAB_DEFAULT_VISUAL_OPTIONS,
-                ...visualDefaultsFromSearch,
-              },
-              brightnessProfile: cloneBrightnessProfile(labState.brightnessProfile),
-              studioPayload: studioPayloadFromSearch,
-            },
-          ],
-        };
-      }
-      const parsed = JSON.parse(raw);
-      if (!parsed || !Array.isArray(parsed.presets)) {
-        throw new Error("invalid preset store");
-      }
-      return parsed;
+      stored = JSON.parse(window.localStorage.getItem(LAB_PRESETS_STORAGE_KEY));
     } catch (_error) {
-      return {
-        defaultPresetName: "Scott Default",
-        presets: [
-          {
-            name: "Scott Default",
-            globals: { ...LAB_DEFAULT_GLOBALS },
-            paperOptions: {
-              ...LAB_DEFAULT_PAPER_OPTIONS,
-              ...(paperPresetFromSearch || {}),
-            },
-            visualOptions: {
-              ...LAB_DEFAULT_VISUAL_OPTIONS,
-              ...visualDefaultsFromSearch,
-            },
-            brightnessProfile: cloneBrightnessProfile(labState.brightnessProfile),
-            studioPayload: studioPayloadFromSearch,
-          },
-        ],
-      };
+      // Unreadable storage: start with the built-in preset only.
     }
+    const presets = [];
+    for (const preset of Array.isArray(stored?.presets) ? stored.presets : []) {
+      if (preset.name !== BUILT_IN_PRESET_NAME) {
+        presets.push(preset);
+      } else if (!preset.builtIn) {
+        // Saved before the built-in preset was protected: keep it under another name.
+        presets.push({ ...preset, name: `${BUILT_IN_PRESET_NAME} (old)` });
+      }
+    }
+    return {
+      defaultPresetName: stored?.defaultPresetName || BUILT_IN_PRESET_NAME,
+      presets: [buildBuiltInPreset(), ...presets],
+    };
   }
 
   function writePresetStore(store) {
@@ -3531,6 +3512,10 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
       updateStatus("Hatch lab", "Enter a preset name first.");
       return;
     }
+    if (name === BUILT_IN_PRESET_NAME) {
+      updateStatus("Hatch lab", `'${BUILT_IN_PRESET_NAME}' is protected. Enter another preset name.`);
+      return;
+    }
     const nextPreset = {
       name,
       globals: { ...labGlobals },
@@ -3586,13 +3571,13 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     if (!name) {
       return;
     }
-    if (name === "Scott Default") {
-      updateStatus("Hatch lab", "'Scott Default' is protected.");
+    if (name === BUILT_IN_PRESET_NAME) {
+      updateStatus("Hatch lab", `'${BUILT_IN_PRESET_NAME}' is protected.`);
       return;
     }
     presetStore.presets = presetStore.presets.filter((preset) => preset.name !== name);
     if (presetStore.defaultPresetName === name) {
-      presetStore.defaultPresetName = "Scott Default";
+      presetStore.defaultPresetName = BUILT_IN_PRESET_NAME;
     }
     if (!writePresetStore(presetStore)) {
       updateStatus("Hatch lab", "Could not persist preset deletion.");
@@ -3921,7 +3906,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     labState.paperOptions.height = labParsedScene.height;
     labState.studioState = buildLabStudioState(labParsedScene);
     const defaultPreset = presetStore.presets.find((preset) => preset.name === presetStore.defaultPresetName)
-      || presetStore.presets.find((preset) => preset.name === "Scott Default")
+      || presetStore.presets.find((preset) => preset.name === BUILT_IN_PRESET_NAME)
       || null;
     if (defaultPreset) {
       applyPresetSnapshot(defaultPreset, false);
@@ -4970,6 +4955,7 @@ function buildPaperBackgroundForExport(width, height) {
     const savedPreset = readPaperBackgroundPresetFromStorage() || {};
 
     const texture = new window.PaperBackgroundTexture(tempSvg, {
+      ...LAB_DEFAULT_PAPER_OPTIONS,
       ...savedPreset,
       width,
       height,
@@ -5000,7 +4986,7 @@ function buildSceneSvgExport() {
   const faces = clipFacesByScreenOcclusion(rawFaces);
   const faceBrightnessNormalization = buildFaceBrightnessNormalization(faces);
   const brightnessProfile = readExportBrightnessProfileFromStorage();
-  const paperPreset = readPaperBackgroundPresetFromStorage() || {};
+  const paperPreset = { ...LAB_DEFAULT_PAPER_OPTIONS, ...readPaperBackgroundPresetFromStorage() };
   const cubeFillColor = resolveCubeFillColorFromPaper(paperPreset, EXPORT_CUBE_FILL_COLOR);
   const shadows = clipShadowsByFaceOcclusion(rawShadows, faces);
   syncShadowSettingsFromUi();
@@ -5184,7 +5170,8 @@ function finalizeReleaseArtwork(reason = "settled") {
     return;
   }
   try {
-    const { svg, data } = buildSceneSvgExport();
+    const { data } = buildSceneSvgExport();
+    const svg = buildReleaseArtworkSvg(data);
     window.lastCamogliSvgMarkup = svg;
     window.lastCamogliSvgExport = data;
 
@@ -5508,7 +5495,7 @@ function buildGrayscaleSceneSvgExport() {
   const shadows = clipShadowsByFaceOcclusion(rawShadows, faces);
   syncShadowSettingsFromUi();
   const rasterShadows = shadowExportSettings.useRaster ? buildExperimentalRasterShadowExtraction(width, height, faces) : null;
-  const paperPreset = readPaperBackgroundPresetFromStorage() || {};
+  const paperPreset = { ...LAB_DEFAULT_PAPER_OPTIONS, ...readPaperBackgroundPresetFromStorage() };
   const cubeFillColor = resolveCubeFillColorFromPaper(paperPreset, EXPORT_CUBE_FILL_COLOR);
 
   const facePolygons = faces.flatMap((face) => (
