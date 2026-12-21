@@ -1,12 +1,15 @@
 // Seeded randomness and token metadata in plain JavaScript.
 //
-// Follows the Art Blocks conventions so the same code runs locally and on
-// the Art Blocks generator:
-// - The seed is `tokenData.hash`, a 32-byte hex string ("0x" + 64 hex chars).
-//   Art Blocks injects `tokenData` before the artist script runs.
-// - Locally, a hash can be pinned with `?hash=0x...` in the URL. Without one,
-//   a fresh random hash is generated and written to `window.tokenData`.
-// - Features (traits) are published on `window.$features`.
+// The same code runs locally, on ABX and on the classic Art Blocks generator.
+// The seed is a 32-byte hex string ("0x" + 64 hex chars), looked up in order:
+// 1. ABX: `seed` in the ABX token data. The ABX resolver injects
+//    `window.abxTokenData`; vendor/abx/abx.js also reads the `?abx=` fallback
+//    and exposes the result as `window.abx.tokenData`.
+// 2. Classic Art Blocks: `tokenData.hash`, injected before the script runs.
+// 3. Locally: `?hash=0x...` in the URL. Without one, a fresh random hash is
+//    generated and written to `window.tokenData`.
+// Features (traits) are published on `window.$features` and, when the ABX
+// helper is loaded, through `abx.traits()`.
 //
 // Exposes a single global `Seed` with: hash, tokenId, rand(), setFeatures(),
 // renderPreview(). Works as a classic <script> and as a side-effect ES module
@@ -29,7 +32,25 @@
     return "0x" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   }
 
+  // ABX token data, or null when the page does not run under ABX. A bare
+  // gateway URL (contract + tokenId only) carries no seed and falls through.
+  function readAbxTokenData() {
+    const abxData = (global.abx && global.abx.tokenData) || global.abxTokenData || null;
+    if (!abxData || typeof abxData.seed !== "string") {
+      return null;
+    }
+    if (!HASH_PATTERN.test(abxData.seed)) {
+      throw new Error(`ABX tokenData.seed must be "0x" followed by 64 hex characters, got "${abxData.seed}".`);
+    }
+    return { hash: abxData.seed.toLowerCase(), tokenId: abxData.tokenId ?? "0" };
+  }
+
   function resolveTokenData() {
+    const abxData = readAbxTokenData();
+    if (abxData) {
+      return abxData;
+    }
+
     const injected = global.tokenData;
     if (injected && typeof injected.hash === "string") {
       if (!HASH_PATTERN.test(injected.hash)) {
@@ -92,15 +113,23 @@
     tokenId: String(tokenData.tokenId),
     // Uniform float in [0, 1), deterministic for a given hash.
     rand: createHashRandom(tokenData.hash),
-    // Publishes traits. Art Blocks reads window.$features, which must be set
-    // synchronously during the first script run.
+    // Publishes traits. Classic Art Blocks reads window.$features, which must
+    // be set synchronously during the first script run; ABX reads the value
+    // passed to abx.traits() when it captures the still.
     setFeatures(features) {
       global.$features = { ...features };
+      if (global.abx && typeof global.abx.traits === "function") {
+        global.abx.traits({ ...features });
+      }
       return global.$features;
     },
-    // Signals that the final frame is on screen. Only has an effect on
-    // Art Blocks when the script set window.$useRenderPreview = true.
+    // Signals that the final frame is on screen: abx.done() is the ABX
+    // capture point; $renderPreview() only has an effect on classic Art Blocks
+    // when the script set window.$useRenderPreview = true.
     renderPreview() {
+      if (global.abx && typeof global.abx.done === "function") {
+        global.abx.done();
+      }
       if (typeof global.$renderPreview === "function") {
         global.$renderPreview();
       }

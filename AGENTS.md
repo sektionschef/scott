@@ -2,7 +2,7 @@
 
 ## Quick Context
 
-- One runtime: the 3D cube piece, `camogli-3d.html` + `camogli-3d.js` (ES modules, Three.js + cannon-es). The former 2D stroke system was removed; the root `index.html` only redirects to the studio.
+- One runtime: the 3D cube piece, `camogli-3d.html` + `camogli-3d.js` (ES modules, Three.js + cannon-es). The former 2D stroke system was removed. The root `index.html` is the collector view and ABX entry document (release mode, no UI).
 - Start a local server from the repo root: `python3 -m http.server 3301`
 
 ## Open These First
@@ -19,4 +19,4 @@
 ## Safe Editing Rules
 
 - Prefer minimal, localized edits.
-- After changing physics, geometry or export code, render the same `?release=1&hash=...` URL twice at the same viewport and compare `window.lastCamogliSvgMarkup`.
+- After changing physics, geometry or export code, render the same `index.html?hash=...` URL at two different viewport sizes and compare `window.lastCamogliSvgMarkup`; it must be identical.
