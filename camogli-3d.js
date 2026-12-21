@@ -177,6 +177,11 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xffffff);
 
 const CANVAS_ASPECT = 16 / 9;
+// Release mode renders and exports at this fixed size, whatever the window or
+// device pixel ratio, so a hash gives the same artwork on every screen. The
+// page only scales the result for display.
+const RELEASE_RENDER_WIDTH = 1600;
+const RELEASE_RENDER_HEIGHT = 900;
 const CANVAS_MARGIN_PX = 24;
 const EXPORT_FRAME_PX = 36;
 const EXPORT_FRAME_COLOR = "#f2f2f2";
@@ -261,6 +266,9 @@ function buildSvgNoiseLayer(width, height, idPrefix, visualOptions = {}) {
 }
 
 function computeCanvasFrame() {
+  if (RELEASE_MODE) {
+    return { width: RELEASE_RENDER_WIDTH, height: RELEASE_RENDER_HEIGHT };
+  }
   // Size to the #app pane (left column), not the full viewport
   const appEl = container; // container === document.getElementById("app")
   const paneWidth = Math.max(1, appEl.clientWidth || window.innerWidth - 340);
@@ -306,10 +314,10 @@ const camera = new THREE.PerspectiveCamera(42, CANVAS_ASPECT, 0.1, 120);
 camera.position.set(11, 9.5, 13);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setPixelRatio(RELEASE_MODE ? 1 : Math.min(window.devicePixelRatio || 1, 2));
 {
   const initialFrame = computeCanvasFrame();
-  renderer.setSize(initialFrame.width, initialFrame.height);
+  setRendererSize(initialFrame);
 }
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -318,6 +326,30 @@ container.style.position = "relative";
 renderer.domElement.style.position = "relative";
 renderer.domElement.style.zIndex = "1";
 container.appendChild(renderer.domElement);
+
+// Studio: the canvas is sized to the pane in CSS pixels. Release: the drawing
+// buffer keeps the fixed release size and CSS scales it to fit the pane.
+function setRendererSize(frame) {
+  if (!RELEASE_MODE) {
+    renderer.setSize(frame.width, frame.height);
+    return;
+  }
+  renderer.setSize(frame.width, frame.height, false);
+  renderer.domElement.style.width = "100%";
+  renderer.domElement.style.height = "100%";
+  renderer.domElement.style.objectFit = "contain";
+}
+
+// Size used for SVG export and screen projection.
+function getExportFrameSize() {
+  if (RELEASE_MODE) {
+    return { width: RELEASE_RENDER_WIDTH, height: RELEASE_RENDER_HEIGHT };
+  }
+  return {
+    width: Math.max(640, Math.round(renderer.domElement.clientWidth || window.innerWidth || 1600)),
+    height: Math.max(360, Math.round(renderer.domElement.clientHeight || window.innerHeight || 900)),
+  };
+}
 
 const livePaperOverlaySvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
 livePaperOverlaySvg.setAttribute("aria-hidden", "true");
@@ -328,6 +360,11 @@ livePaperOverlaySvg.style.transform = "translate(-50%, -50%)";
 livePaperOverlaySvg.style.pointerEvents = "none";
 livePaperOverlaySvg.style.zIndex = "2";
 livePaperOverlaySvg.style.opacity = "1";
+if (RELEASE_MODE) {
+  // Scale with the canvas instead of using the fixed pixel size.
+  livePaperOverlaySvg.style.width = "100%";
+  livePaperOverlaySvg.style.height = "100%";
+}
 container.appendChild(livePaperOverlaySvg);
 
 let studioActive = false;
@@ -360,7 +397,7 @@ function applyCanvasFrame() {
   const frame = computeCanvasFrame();
   camera.aspect = CANVAS_ASPECT;
   camera.updateProjectionMatrix();
-  renderer.setSize(frame.width, frame.height);
+  setRendererSize(frame);
   renderLivePaperOverlay(frame);
   renderer.render(scene, camera);
 }
@@ -371,6 +408,8 @@ controls.target.set(0, 1.9, 0);
 controls.minDistance = 5;
 controls.maxDistance = 26;
 controls.maxPolarAngle = Math.PI * 0.495;
+// A collector dragging the live view must not change the composition.
+controls.enabled = !RELEASE_MODE;
 controls.update();
 
 // Rembrandt: minimal ambient so shadows go deep
@@ -460,6 +499,7 @@ const DROP_DELAY_MS = 110;
 // timer jitter or how fast the device renders.
 const RELEASE_FIXED_STEP = 1 / 60;
 const RELEASE_SPAWN_INTERVAL_STEPS = Math.round(DROP_DELAY_MS / 1000 / RELEASE_FIXED_STEP);
+const RELEASE_MAX_STEPS_PER_FRAME = 12;
 const SIMULATION_TIME_LIMIT_SECONDS = 18;
 let releaseStepCount = 0;
 const VIEW_STORAGE_KEY = "camogli3d.defaultView";
@@ -3935,7 +3975,6 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   // Restore canvas to container and fire global resize handler when studio closes
   function teardown() {
     window.removeEventListener("resize", onResize);
-    window.removeEventListener("message", onEmbeddedDebugMessage);
     studioActive = false;
     // Restore #app to its grid position
     container.style.position = "";
@@ -4954,8 +4993,7 @@ function buildPaperBackgroundForExport(width, height) {
 
 function buildSceneSvgExport() {
   return withSeededMathRandom(hatchExportSettings.seed, () => {
-  const width = Math.max(640, Math.round(renderer.domElement.clientWidth || window.innerWidth || 1600));
-  const height = Math.max(360, Math.round(renderer.domElement.clientHeight || window.innerHeight || 900));
+  const { width, height } = getExportFrameSize();
   renderer.render(scene, camera);
   const rawFaces = buildVisibleFaceData(width, height);
   const rawShadows = buildShadowData(width, height);
@@ -5292,21 +5330,56 @@ function saveCurrentViewAsDefault() {
   }
 }
 
+// Freezes the release composition and renders the final SVG.
+function freezeRelease(statusDetail, reason) {
+  freezeFrame = true;
+  setWallDebugVisible(false);
+  updateStatus("Frozen frame", statusDetail);
+  renderer.render(scene, camera);
+  finalizeReleaseArtwork(reason);
+}
+
+// Release mode: run as many fixed steps as real time calls for (at least one,
+// at most RELEASE_MAX_STEPS_PER_FRAME), then draw one frame. Slow software
+// renderers, such as headless capture workers, skip drawn frames instead of
+// slowing the simulation down. The step sequence, and so the result, is the
+// same however the steps are spread over frames.
+function animateRelease(now) {
+  const elapsedMs = Math.max(0, now - physicsStartedAt);
+  const stepsDue = Math.min(RELEASE_MAX_STEPS_PER_FRAME, Math.max(1, Math.floor(elapsedMs / 1000 / RELEASE_FIXED_STEP)));
+  physicsStartedAt = stepsDue === RELEASE_MAX_STEPS_PER_FRAME ? now : physicsStartedAt + stepsDue * RELEASE_FIXED_STEP * 1000;
+
+  for (let i = 0; i < stepsDue; i += 1) {
+    stepReleasePhysics();
+    settledSeconds = allCubesSleeping() ? settledSeconds + RELEASE_FIXED_STEP : 0;
+    if (settledSeconds > 1.1) {
+      freezeRelease("All cubes have settled.", "settled");
+      return;
+    }
+    if (releaseStepCount * RELEASE_FIXED_STEP > SIMULATION_TIME_LIMIT_SECONDS) {
+      freezeRelease("Time limit reached; composition locked.", "time limit");
+      return;
+    }
+  }
+
+  renderer.render(scene, camera);
+  updateStatus(spawnComplete ? "Running physics" : "Spawning", `${spawnedCount}/${CUBE_COUNT} cubes released.`);
+  animationFrameId = window.requestAnimationFrame(animate);
+}
+
 function animate(now) {
   if (freezeFrame) {
     renderer.render(scene, camera);
     return;
   }
-
-  let deltaSeconds;
   if (RELEASE_MODE) {
-    deltaSeconds = RELEASE_FIXED_STEP;
-    stepReleasePhysics();
-  } else {
-    deltaSeconds = Math.min((now - physicsStartedAt) / 1000, 1 / 30);
-    physicsStartedAt = now;
-    stepPhysics(deltaSeconds);
+    animateRelease(now);
+    return;
   }
+
+  const deltaSeconds = Math.min((now - physicsStartedAt) / 1000, 1 / 30);
+  physicsStartedAt = now;
+  stepPhysics(deltaSeconds);
   controls.update();
   renderer.render(scene, camera);
 
@@ -5342,9 +5415,7 @@ function animate(now) {
     return;
   }
 
-  const elapsedSeconds = RELEASE_MODE
-    ? releaseStepCount * RELEASE_FIXED_STEP
-    : (now - simulationStartedAt) / 1000;
+  const elapsedSeconds = (now - simulationStartedAt) / 1000;
   if (elapsedSeconds > SIMULATION_TIME_LIMIT_SECONDS) {
     freezeFrame = true;
     setWallDebugVisible(false);
@@ -5429,8 +5500,7 @@ if (DEBUG_SVG_HATCHING_LAB) {
 // --- Grayscale SVG Export (legacy style) ---
 function buildGrayscaleSceneSvgExport() {
   return withSeededMathRandom(hatchExportSettings.seed, () => {
-  const width = Math.max(640, Math.round(renderer.domElement.clientWidth || window.innerWidth || 1600));
-  const height = Math.max(360, Math.round(renderer.domElement.clientHeight || window.innerHeight || 900));
+  const { width, height } = getExportFrameSize();
   renderer.render(scene, camera);
   const rawFaces = buildVisibleFaceData(width, height);
   const rawShadows = buildShadowData(width, height);
