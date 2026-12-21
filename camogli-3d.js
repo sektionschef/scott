@@ -2,13 +2,13 @@
 
 function buildFilledPathSvg(start, end, options = {}) {
   // Options: {jitter, bend, width, color, strokeWidth, fill, opacity}
-  // Defaults are chosen to match filledPath.js
+  // Defaults follow the swingspitz ribbon of the former 2D filledPath.js
   const jitter = options.jitter !== undefined ? options.jitter : getRandomFromInterval(0.3, 0.7);
   const bendMagnitude = options.bend !== undefined ? Math.abs(options.bend) : null;
   const bend = bendMagnitude === null
     ? getRandomFromInterval(-0.05, 0.05)
     : (bendMagnitude === 0 ? 0 : bendMagnitude * (Math.random() < 0.5 ? -1 : 1));
-  const distanceWidth = options.width !== undefined ? options.width : 1.3; // match filledPath.js default
+  const distanceWidth = options.width !== undefined ? options.width : 1.3;
   const color = options.color || "#333";
   const fill = options.fill || color;
   const opacity = options.opacity !== undefined ? options.opacity : 1;
@@ -1871,7 +1871,7 @@ function hatchStyleForFace(face, width, height) {
 
 
 function buildHatchStrokeFieldSvg(rect, angle, spacing, strokeLength, stroke, strokeWidth, opacity, shortSide, hatchParams) {
-  // Match debugHatching.js grid distribution: global box grid + density scaling.
+  // Same grid distribution as the former 2D debugHatching.js: global box grid + density scaling.
   const resolutionBoxCount = 80;
   const boxSize = Math.max(0.0001, shortSide / resolutionBoxCount);
   const hatchDensityMultiplier = 4;
@@ -1913,7 +1913,7 @@ function buildHatchStrokeFieldSvg(rect, angle, spacing, strokeLength, stroke, st
 
 
 function buildHatchCirclesSvg(rect, spacing, radius, stroke, strokeWidth, opacity, shortSide) {
-  // Match debugHatching.js hatchCircles distribution and jitter.
+  // Same hatchCircles distribution and jitter as the former 2D debugHatching.js.
   const resolutionBoxCount = 80;
   const boxSize = Math.max(0.0001, shortSide / resolutionBoxCount);
   const adjustedRadius = Math.max(boxSize * 0.18, radius * 0.35);
@@ -2479,10 +2479,8 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   let currentView = "sketch"; // "sketch" | "3d"
   const tab3d = makeTabBtn("3D Scene", false);
   const tabSketch = makeTabBtn("Sketch", true);
-  const tabHatchingDebug = makeTabBtn("Hatching Debug", false);
   toggleBar.appendChild(tab3d);
   toggleBar.appendChild(tabSketch);
-  toggleBar.appendChild(tabHatchingDebug);
   previewPane.appendChild(toggleBar);
 
   // Shared view container — both views live here, one hidden at a time
@@ -2494,11 +2492,6 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   const svgNode = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svgNode.style.cssText = "display:block;position:absolute;inset:0;width:100%;height:100%;background:#f8f5ed;box-sizing:border-box;";
   viewContainer.appendChild(svgNode);
-
-  const debugStudioFrame = document.createElement("iframe");
-  debugStudioFrame.style.cssText = "display:none;position:absolute;inset:0;width:100%;height:100%;border:none;background:#fff;";
-  debugStudioFrame.referrerPolicy = "no-referrer";
-  viewContainer.appendChild(debugStudioFrame);
 
   // 3D canvas — move it from container into viewContainer
   const canvas3d = renderer.domElement;
@@ -2522,176 +2515,12 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     renderer.render(scene, camera);
   }
 
-  const DEBUG_STUDIO_DEFAULTS = {
-    seed: 1,
-    studioPayload: "{\"v\":3,\"s\":\"C1-A\",\"dir\":false,\"lbl\":false,\"g\":[1.75,0.6,-0.02,7.6,0,0,0,0.18],\"d\":[{\"id\":\"C1-A\",\"mode\":\"single\",\"p\":[1.35,0.2],\"c\":\"#111111\"},{\"id\":\"C1-B\",\"mode\":\"single\",\"p\":[1.35,0.2],\"c\":\"#111111\"},{\"id\":\"C1-C\",\"mode\":\"single\",\"p\":[1.2,0.2],\"c\":\"#111111\"},{\"id\":\"C2-A\",\"mode\":\"single\",\"p\":[1.05,0.2],\"c\":\"#111111\"},{\"id\":\"C2-B\",\"mode\":\"single\",\"p\":[0.95,0.2],\"c\":\"#111111\"},{\"id\":\"C2-C\",\"mode\":\"single\",\"p\":[0.85,0.2],\"c\":\"#111111\"},{\"id\":\"C3-A\",\"mode\":\"single\",\"p\":[0.75,0.2],\"c\":\"#111111\"},{\"id\":\"C3-B\",\"mode\":\"cross\",\"p\":[0.68,0.2],\"c\":\"#111111\"},{\"id\":\"C3-C\",\"mode\":\"cross\",\"p\":[0.6,0.2],\"c\":\"#111111\"},{\"id\":\"C4-A\",\"mode\":\"cross\",\"p\":[0.52,0.2],\"c\":\"#111111\"}]}"
-  };
-
-  const debugStudioState = {
-    seed: DEBUG_STUDIO_DEFAULTS.seed,
-    studioPayload: DEBUG_STUDIO_DEFAULTS.studioPayload,
-  };
-  const DEBUG_STUDIO_BUILD = "20260607-2";
-  let debugStudioNonce = 0;
-
-  function getDebugStudioBridge() {
-    try {
-      return debugStudioFrame.contentWindow?.__axisStudioBridge || null;
-    } catch (_error) {
-      return null;
-    }
-  }
-
-  function withDebugStudioBridge(action) {
-    const bridge = getDebugStudioBridge();
-    if (!bridge) {
-      return false;
-    }
-    try {
-      action(bridge);
-      return true;
-    } catch (_error) {
-      return false;
-    }
-  }
-
-  let refreshDebugSelectionControls = () => {};
-  let syncDebugStudioFromBrightnessProfile = () => {};
-
-  function onEmbeddedDebugMessage(event) {
-    if (event?.source !== debugStudioFrame.contentWindow) {
-      return;
-    }
-    const payload = event?.data;
-    if (!payload || payload.type !== "camogli-hatching-selection") {
-      return;
-    }
-    refreshDebugSelectionControls();
-  }
-
-  window.addEventListener("message", onEmbeddedDebugMessage);
-
-  function normalizeEmbeddedDebugLayout() {
-    try {
-      const doc = debugStudioFrame.contentDocument;
-      if (!doc) return;
-
-      let styleNode = doc.getElementById("camogliEmbedOverrides");
-      if (!styleNode) {
-        styleNode = doc.createElement("style");
-        styleNode.id = "camogliEmbedOverrides";
-        styleNode.textContent = `
-          html, body {
-            width: 100% !important;
-            height: 100% !important;
-            margin: 0 !important;
-            overflow: hidden !important;
-          }
-          body {
-            display: grid !important;
-            grid-template-columns: minmax(0, 1fr) !important;
-            padding: 0 !important;
-            column-gap: 0 !important;
-            background: #f8f8f6 !important;
-          }
-          #debugCubeAxesPanel {
-            display: none !important;
-            visibility: hidden !important;
-            pointer-events: none !important;
-          }
-          #layout {
-            grid-template-columns: minmax(0, 1fr) !important;
-          }
-          aside.hud {
-            display: none !important;
-          }
-          #badAssCanvas,
-          #app {
-            width: 100% !important;
-            height: 100% !important;
-            max-width: 100% !important;
-            max-height: 100% !important;
-            display: flex !important;
-            align-items: center !important;
-            justify-content: center !important;
-            overflow: hidden !important;
-          }
-          #svgNode,
-          #badAssCanvas svg,
-          svg#svgNode {
-            width: 100% !important;
-            height: 100% !important;
-            max-width: 100% !important;
-            max-height: 100% !important;
-          }
-        `;
-        doc.head?.appendChild(styleNode);
-      }
-
-      // If the embedded page uses the same split layout, collapse it to a single preview column.
-      const embeddedLayout = doc.getElementById("layout");
-      if (embeddedLayout) {
-        embeddedLayout.style.gridTemplateColumns = "minmax(0, 1fr)";
-      }
-
-      // Hide the embedded sidebar so the debug preview is not cramped.
-      const embeddedHud = doc.querySelector("aside.hud");
-      if (embeddedHud) {
-        embeddedHud.style.display = "none";
-      }
-
-      const embeddedApp = doc.getElementById("app");
-      if (embeddedApp) {
-        embeddedApp.style.width = "100%";
-        embeddedApp.style.height = "100%";
-      }
-
-      const embeddedHost = doc.getElementById("badAssCanvas");
-      if (embeddedHost) {
-        embeddedHost.style.width = "100%";
-        embeddedHost.style.height = "100%";
-        embeddedHost.style.maxHeight = "100%";
-      }
-
-      const embeddedPanel = doc.getElementById("debugCubeAxesPanel");
-      if (embeddedPanel) {
-        embeddedPanel.style.display = "none";
-      }
-    } catch (_error) {
-      // Cross-origin / timing errors are non-fatal for the embedded debug tab.
-    }
-  }
-
-  debugStudioFrame.addEventListener("load", () => {
-    normalizeEmbeddedDebugLayout();
-    syncDebugStudioFromBrightnessProfile();
-    refreshDebugSelectionControls();
-  });
-
-  function buildDebugStudioUrl() {
-    const params = new URLSearchParams();
-    params.set("debugHatchingStudio", "1");
-    params.set("embeddedDebugStudio", "1");
-    params.set("seed", String(Math.max(1, Math.round(Number(debugStudioState.seed) || 1))));
-    params.set("studio", encodeURIComponent(debugStudioState.studioPayload || "{}"));
-    params.set("v", DEBUG_STUDIO_BUILD);
-    params.set("nonce", String(debugStudioNonce));
-    return `${window.location.origin}/?${params.toString()}`;
-  }
-
-  function reloadDebugStudioFrame() {
-    debugStudioNonce += 1;
-    debugStudioFrame.src = buildDebugStudioUrl();
-  }
-
   function switchToView(view) {
     currentView = view;
     const is3d = view === "3d";
     const isSketch = view === "sketch";
-    const isDebug = view === "hatching-debug";
     canvas3d.style.display = is3d ? "block" : "none";
     svgNode.style.display = isSketch ? "block" : "none";
-    debugStudioFrame.style.display = isDebug ? "block" : "none";
 
     tab3d.style.background = is3d ? "rgba(214,166,95,0.18)" : "transparent";
     tab3d.style.color = is3d ? "#d6a65f" : "#9aa7b7";
@@ -2699,24 +2528,14 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     tabSketch.style.background = isSketch ? "rgba(214,166,95,0.18)" : "transparent";
     tabSketch.style.color = isSketch ? "#d6a65f" : "#9aa7b7";
     tabSketch.style.fontWeight = isSketch ? "700" : "400";
-    tabHatchingDebug.style.background = isDebug ? "rgba(214,166,95,0.18)" : "transparent";
-    tabHatchingDebug.style.color = isDebug ? "#d6a65f" : "#9aa7b7";
-    tabHatchingDebug.style.fontWeight = isDebug ? "700" : "400";
 
     if (is3d) {
       resizeCanvasToPane();
-    }
-    if (isDebug && !debugStudioFrame.src) {
-      reloadDebugStudioFrame();
-    }
-    if (isDebug) {
-      refreshDebugSelectionControls();
     }
   }
 
   tab3d.addEventListener("click", () => switchToView("3d"));
   tabSketch.addEventListener("click", () => switchToView("sketch"));
-  tabHatchingDebug.addEventListener("click", () => switchToView("hatching-debug"));
 
   // Sidebar (right column)
   const pane = document.createElement("aside");
@@ -3345,7 +3164,6 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     if (!row) return;
     Object.assign(row, patch);
     applyBrightnessBinsToFaceSides();
-    syncDebugStudioFromBrightnessProfile();
     refreshBrightnessBinControls();
     refreshFaceControls();
     if (labParsedScene) {
@@ -3412,7 +3230,6 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   loadBinsBtn.addEventListener("click", () => {
     labState.brightnessProfile = normalizeBrightnessProfile(readExportBrightnessProfileFromStorage());
     applyBrightnessBinsToFaceSides();
-    syncDebugStudioFromBrightnessProfile();
     refreshBrightnessBinControls();
     refreshFaceControls();
     if (labParsedScene) {
@@ -3553,7 +3370,6 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     if (preset.brightnessProfile) {
       labState.brightnessProfile = normalizeBrightnessProfile(preset.brightnessProfile);
       applyBrightnessBinsToFaceSides();
-      syncDebugStudioFromBrightnessProfile();
     }
     if (preset.visualOptions) {
       labState.visualOptions = {
@@ -4072,7 +3888,6 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     }
     applyLabStudioFromSearch(labState.studioState, searchParams);
     applyBrightnessBinsToFaceSides();
-    syncDebugStudioFromBrightnessProfile();
     refreshPresetSelect();
     refreshFaceControls();
     renderSvgHatch3DPreview(svgNode, labParsedScene, labGlobals, labState, onSelectFace);
@@ -4099,260 +3914,6 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   const actionsAccordion = createAccordion("Actions", true);
   actionsAccordion.content.appendChild(sceneActions);
 
-  const debugStudioAccordion = createAccordion("Hatching Debug", false);
-  const debugStudioControls = document.createElement("div");
-
-  const debugStudioSeedLabel = document.createElement("label");
-  debugStudioSeedLabel.textContent = "Seed";
-  debugStudioSeedLabel.style.cssText = "display:flex;justify-content:space-between;font-size:12px;color:#d2dbe7;margin-bottom:4px;";
-  const debugStudioSeedInput = document.createElement("input");
-  debugStudioSeedInput.type = "number";
-  debugStudioSeedInput.min = "1";
-  debugStudioSeedInput.step = "1";
-  debugStudioSeedInput.value = String(debugStudioState.seed);
-  debugStudioSeedInput.style.cssText = "width:92px;background:#111822;color:#edf2f7;border:1px solid rgba(255,255,255,0.22);border-radius:6px;padding:4px 6px;";
-  debugStudioSeedLabel.appendChild(debugStudioSeedInput);
-
-  const debugStudioActions = document.createElement("div");
-  debugStudioActions.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;";
-
-  const reloadDebugStudioBtn = document.createElement("button");
-  reloadDebugStudioBtn.type = "button";
-  reloadDebugStudioBtn.textContent = "Reload Debug Tab";
-  reloadDebugStudioBtn.style.cssText = BTN_STYLE_DOWNLOAD;
-  reloadDebugStudioBtn.addEventListener("click", () => {
-    debugStudioState.seed = Math.max(1, Math.round(Number(debugStudioSeedInput.value) || 1));
-    reloadDebugStudioFrame();
-    updateStatus("Hatch lab", "Hatching debug tab reloaded.");
-  });
-
-  debugStudioActions.appendChild(reloadDebugStudioBtn);
-
-  const debugSelectedDivider = document.createElement("div");
-  debugSelectedDivider.style.cssText = "margin:12px 0 8px;padding-top:10px;border-top:1px dashed rgba(255,255,255,0.2);font-size:12px;color:#9aa7b7;";
-  debugSelectedDivider.textContent = "Selected Rectangle / Side";
-
-  const debugSelectedInfo = document.createElement("div");
-  debugSelectedInfo.style.cssText = "font-size:12px;color:#d2dbe7;margin-bottom:8px;";
-  debugSelectedInfo.textContent = "Selected: n/a";
-
-  const debugModeWrap = document.createElement("div");
-  debugModeWrap.style.cssText = "margin-bottom:8px;";
-  const debugModeLabel = document.createElement("label");
-  debugModeLabel.textContent = "Hatch Mode";
-  debugModeLabel.style.cssText = "display:block;font-size:12px;color:#d2dbe7;margin-bottom:4px;";
-  const debugModeSelect = document.createElement("select");
-  debugModeSelect.style.cssText = "width:100%;background:#111822;color:#edf2f7;border:1px solid rgba(255,255,255,0.22);border-radius:6px;padding:6px;";
-  ["none", "single", "cross"].forEach((mode) => {
-    const option = document.createElement("option");
-    option.value = mode;
-    option.textContent = mode;
-    debugModeSelect.appendChild(option);
-  });
-  debugModeWrap.appendChild(debugModeLabel);
-  debugModeWrap.appendChild(debugModeSelect);
-
-  const debugColorWrap = document.createElement("div");
-  debugColorWrap.style.cssText = "margin-bottom:8px;";
-  const debugColorLabel = document.createElement("label");
-  debugColorLabel.textContent = "Hatch Color";
-  debugColorLabel.style.cssText = "display:block;font-size:12px;color:#d2dbe7;margin-bottom:4px;";
-  const debugColorInput = document.createElement("input");
-  debugColorInput.type = "text";
-  debugColorInput.placeholder = "#111111 or rgba(...)";
-  debugColorInput.style.cssText = "width:100%;background:#111822;color:#edf2f7;border:1px solid rgba(255,255,255,0.22);border-radius:6px;padding:6px;box-sizing:border-box;";
-  debugColorWrap.appendChild(debugColorLabel);
-  debugColorWrap.appendChild(debugColorInput);
-
-  function createDebugSideSlider(labelText, min, max, step) {
-    const wrap = document.createElement("div");
-    wrap.style.marginBottom = "8px";
-    const label = document.createElement("label");
-    label.textContent = labelText;
-    label.style.cssText = "display:flex;justify-content:space-between;font-size:12px;color:#d2dbe7;";
-    const number = document.createElement("input");
-    number.type = "number";
-    number.min = String(min);
-    number.max = String(max);
-    number.step = String(step);
-    number.style.cssText = "width:74px;background:#111822;color:#edf2f7;border:1px solid rgba(255,255,255,0.22);border-radius:6px;padding:2px 4px;";
-    label.appendChild(number);
-    const slider = document.createElement("input");
-    slider.type = "range";
-    slider.min = String(min);
-    slider.max = String(max);
-    slider.step = String(step);
-    slider.style.width = "100%";
-    wrap.appendChild(label);
-    wrap.appendChild(slider);
-    return { wrap, slider, number, min, max };
-  }
-
-  const debugSpacing = createDebugSideSlider("Spacing", 0.2, 2.0, 0.05);
-  const debugCircleSpacing = createDebugSideSlider("Circle Spacing", 0.2, 6.0, 0.1);
-
-  function debugSelectedBinFromState(state) {
-    const selected = state?.selectedSide || null;
-    if (!selected) {
-      return null;
-    }
-    const brightness = Number(selected.brightness);
-    const brightnessValue = Number(selected.brightnessValue);
-    const normalized = Number.isFinite(brightness)
-      ? clamp01(brightness)
-      : (Number.isFinite(brightnessValue) ? clamp01(brightnessValue > 1 ? brightnessValue / 10 : brightnessValue) : null);
-    if (normalized === null) {
-      return null;
-    }
-    return profileBinIndexFromBrightness(normalized);
-  }
-
-  syncDebugStudioFromBrightnessProfile = () => {
-    withDebugStudioBridge((bridge) => {
-      const binsPayload = {
-        version: 1,
-        bins: (labState?.brightnessProfile?.bins || []).map((row) => ({
-          bin: Number(row?.bin),
-          hatchMode: row?.hatchMode,
-          hatchSpacing: Number(row?.hatchSpacing),
-          circleSpacing: Number(row?.circleSpacing),
-          hatchColor: row?.hatchColor || null,
-        })),
-      };
-      if (typeof bridge.applyBrightnessProfile === "function") {
-        bridge.applyBrightnessProfile(binsPayload);
-        return;
-      }
-      const snapshot = bridge.getState();
-      if (!snapshot || !Array.isArray(snapshot.sides) || snapshot.sides.length === 0) {
-        return;
-      }
-      const previousSelected = snapshot.selectedSideId;
-      for (const side of snapshot.sides) {
-        const brightness = Number(side.brightness);
-        const brightnessValue = Number(side.brightnessValue);
-        const normalized = Number.isFinite(brightness)
-          ? clamp01(brightness)
-          : (Number.isFinite(brightnessValue) ? clamp01(brightnessValue > 1 ? brightnessValue / 10 : brightnessValue) : null);
-        if (normalized === null) {
-          continue;
-        }
-        const bin = profileBinIndexFromBrightness(normalized);
-        const row = labState?.brightnessProfile?.bins?.[bin];
-        if (!row) {
-          continue;
-        }
-        bridge.setSelectedSide(side.id);
-        const debugColor = row.hatchColor || "#111111";
-        bridge.updateSelectedSide({
-          hatchMode: row.hatchMode,
-          hatchColor: debugColor,
-          params: {
-            hatchSpacing: row.hatchSpacing,
-            circleSpacing: row.circleSpacing,
-          },
-        });
-      }
-      if (typeof previousSelected === "string" && previousSelected) {
-        bridge.setSelectedSide(previousSelected);
-      }
-    });
-  };
-
-  function pushDebugSelectedPatch(patch) {
-    withDebugStudioBridge((bridge) => {
-      const state = bridge.getState();
-      const bin = debugSelectedBinFromState(state);
-      if (!Number.isInteger(bin)) {
-        return;
-      }
-      const next = {};
-      if (patch.hatchMode === "none" || patch.hatchMode === "single" || patch.hatchMode === "cross") {
-        next.hatchMode = patch.hatchMode;
-      }
-      if (typeof patch.hatchColor === "string") {
-        const sanitized = sanitizeSvgColor(patch.hatchColor.trim(), "");
-        if (sanitized) {
-          next.hatchColor = sanitized;
-        }
-      }
-      if (patch.params && typeof patch.params === "object") {
-        if (Number.isFinite(Number(patch.params.hatchSpacing))) {
-          next.hatchSpacing = Math.max(0.2, Math.min(2, Number(patch.params.hatchSpacing)));
-        }
-        if (Number.isFinite(Number(patch.params.circleSpacing))) {
-          next.circleSpacing = Math.max(0.2, Math.min(2, Number(patch.params.circleSpacing)));
-        }
-      }
-      if (Object.keys(next).length === 0) {
-        return;
-      }
-      selectedBrightnessBin = bin;
-      updateBrightnessBinPatch(next);
-    });
-    refreshDebugSelectionControls();
-  }
-
-  debugModeSelect.addEventListener("change", () => {
-    pushDebugSelectedPatch({ hatchMode: debugModeSelect.value });
-  });
-
-  debugColorInput.addEventListener("change", () => {
-    pushDebugSelectedPatch({ hatchColor: (debugColorInput.value || "").trim() || "#111111" });
-  });
-
-  const bindDebugSlider = (controlKey, ui, digits = 2) => {
-    const sync = (raw) => {
-      const value = Math.max(ui.min, Math.min(ui.max, Number(raw)));
-      ui.slider.value = String(value);
-      ui.number.value = Number(value).toFixed(digits);
-      pushDebugSelectedPatch({ params: { [controlKey]: value } });
-    };
-    ui.slider.addEventListener("input", () => sync(ui.slider.value));
-    ui.number.addEventListener("change", () => sync(ui.number.value));
-    ui.number.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") sync(ui.number.value);
-    });
-  };
-
-  bindDebugSlider("hatchSpacing", debugSpacing, 2);
-  bindDebugSlider("circleSpacing", debugCircleSpacing, 2);
-
-  refreshDebugSelectionControls = () => {
-    withDebugStudioBridge((bridge) => {
-      const state = bridge.getState();
-      const selected = state?.selectedSide || null;
-      if (!selected) {
-        debugSelectedInfo.textContent = "Selected: n/a";
-        return;
-      }
-      const brightness = Number.isFinite(Number(selected.brightnessValue))
-        ? Number(selected.brightnessValue)
-        : Number(selected.brightness) * 10;
-      debugSelectedInfo.textContent = `Selected: ${selected.id} | brightness ${brightness.toFixed(1)}`;
-      const bin = debugSelectedBinFromState(state);
-      const row = Number.isInteger(bin) ? (labState?.brightnessProfile?.bins?.[bin] || null) : null;
-      debugModeSelect.value = row?.hatchMode || selected.hatchMode || "single";
-      debugColorInput.value = row?.hatchColor || selected.hatchColor || "#111111";
-      const hatchSpacing = Number(row?.hatchSpacing ?? selected?.params?.hatchSpacing ?? 1);
-      const circleSpacing = Number(row?.circleSpacing ?? selected?.params?.circleSpacing ?? 1);
-      debugSpacing.slider.value = String(hatchSpacing);
-      debugSpacing.number.value = hatchSpacing.toFixed(2);
-      debugCircleSpacing.slider.value = String(circleSpacing);
-      debugCircleSpacing.number.value = circleSpacing.toFixed(2);
-    });
-  };
-
-  debugStudioControls.appendChild(debugStudioSeedLabel);
-  debugStudioControls.appendChild(debugStudioActions);
-  debugStudioControls.appendChild(debugSelectedDivider);
-  debugStudioControls.appendChild(debugSelectedInfo);
-  debugStudioControls.appendChild(debugModeWrap);
-  debugStudioControls.appendChild(debugColorWrap);
-  debugStudioControls.appendChild(debugSpacing.wrap);
-  debugStudioControls.appendChild(debugCircleSpacing.wrap);
-  debugStudioAccordion.content.appendChild(debugStudioControls);
-
   sceneSection.appendChild(globalAccordion.details);
   sceneSection.appendChild(sideAccordion.details);
   sceneSection.appendChild(brightnessBinsAccordion.details);
@@ -4360,8 +3921,6 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   sceneSection.appendChild(appearanceAccordion.details);
   sceneSection.appendChild(presetAccordion.details);
   sceneSection.appendChild(actionsAccordion.details);
-  // Brightness Bins is the primary hatch-authoring surface.
-  // Keep the embedded Hatching Debug tab available for preview only.
 
   pane.appendChild(title);
   pane.appendChild(hint);
@@ -4373,7 +3932,6 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   // Restore canvas to container and fire global resize handler when studio closes
   function teardown() {
     window.removeEventListener("resize", onResize);
-    window.removeEventListener("message", onEmbeddedDebugMessage);
     studioActive = false;
     // Restore #app to its grid position
     container.style.position = "";
