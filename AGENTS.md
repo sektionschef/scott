@@ -9,12 +9,12 @@
 
 1. `README.md` for structure, release mode and known Art Blocks gaps.
 2. `seed.js` for hash handling and the PRNG.
-3. `artwork.js` for the drawing order and the SVG output, `hatching.js` for strokes and hatching.
+3. `artwork.js` for the drawing order and the SVG output, then `area.js`, `hatching.js` and `stroke.js` for what it draws, and `hatchingRules.js` for the look.
 4. `camogli-3d.js` (large): scene, drop shadows and studio; constants and release-mode switches are near the top.
 
 ## Important Reality Checks
 
-- `camogli-3d.html` loads `gaussian.js`, `utilsSVG.js`, `paperBackgroundTexture.js` and `polygon-clipping.umd.min.js` as classic scripts; `camogli-3d.js`, `artwork.js` and `hatching.js` rely on their globals.
+- `camogli-3d.html` loads `gaussian.js`, `utilsSVG.js`, `paperBackgroundTexture.js` and `polygon-clipping.umd.min.js` as classic scripts; `camogli-3d.js`, `artwork.js`, `hatching.js` and `stroke.js` rely on their globals.
 - Release output must stay deterministic per hash: no wall-clock time, `setTimeout` timing or localStorage may influence it.
 
 ## Safe Editing Rules
