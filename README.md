@@ -56,6 +56,16 @@ The parameters from the studio's "Copy Studio + Paper Params" button override th
 
 The studio preset "Scott Default" is always built from these defaults. Save your own variants under another name.
 
+## Drop shadows
+
+Drop shadows are computed from the geometry and the key light (`buildSceneShadows` in `camogli-3d.js`); no rendered pixels are read. Move `keyLight` and the shadows follow.
+
+1. The receivers are the floor and every visible cube side that faces the light. Sides facing away are already in shade.
+2. Each cube is projected along the light onto the plane of the receiver. Only the part above the plane counts. The shadow is the convex hull of the projected corners.
+3. The shadows on one receiver are merged and clipped to its outline, then projected onto the drawing and clipped to what the camera sees.
+
+The result is a list of plain areas: `{ target, polygon, holes }`, where `target` is the floor or one side of one cube. A shadow on a cube is drawn right after its side, so nearer cubes still cover it. The sketch and the collector view fill the areas dark (`SHADOW_FILLS`). `?shadowStyle=color` fills them green on the floor and red on cubes, `?shadowStyle=hatch` hatches them. "Export SVG" always hatches them. `?shadowDebugFill=1` fills the areas in "Export SVG" (green on the floor, red on cubes).
+
 ## Files
 
 - `index.html`: collector view and ABX entry document (release mode, no UI).
@@ -64,7 +74,7 @@ The studio preset "Scott Default" is always built from these defaults. Save your
 - `seed.js`: hash, PRNG, features.
 - `utilsSVG.js`, `gaussian.js`: math, random and SVG helpers loaded as globals.
 - `paperBackgroundTexture.js`: configurable paper background generator; `debugPaperBackground.html` + `debugPaperBackground.js` is its tuning lab.
-- `polygon-clipping.umd.min.js`: polygon union and difference for face and shadow clipping.
+- `polygon-clipping.umd.min.js`: polygon union, intersection and difference for face and shadow clipping.
 - `vendor/three/`, `vendor/cannon-es/`: Three.js r164 and cannon-es, vendored.
 - `vendor/abx/abx.js`: the ABX runtime helper (MIT), copied from github.com/ArtBlocks/abx.
 - `docs/`: the image in this README.
@@ -82,7 +92,7 @@ ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this 
 
 ## Known gaps
 
-- Raster shadow detection reads back WebGL pixels. Different GPUs or software renderers may antialias edges slightly differently, which can move a shadow outline by a pixel between machines. Same machine, same hash gives an identical SVG.
+- Cube sides are ordered by the distance of their centres to the camera. Where cubes interlock, a side can therefore be drawn in front although it lies behind, and its shadow follows the drawn side.
 - Classic Art Blocks (Engine/Studio) allows one library from its registry. It offers Three.js 0.124, 0.160 and 0.167; this repo vendors r164. cannon-es is not in the registry and would have to be bundled into the script. ABX directory builds do not have this limit.
 
 ## Verifying changes
