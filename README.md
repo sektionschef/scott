@@ -104,7 +104,6 @@ ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this 
 
 ## Known gaps
 
-- Cube sides are ordered by the distance of their centres to the camera. Where cubes interlock, a side can therefore be drawn in front although it lies behind, and its shadow follows the drawn side.
 - Classic Art Blocks (Engine/Studio) allows one library from its registry. It offers Three.js 0.124, 0.160 and 0.167; this repo vendors r164. cannon-es is not in the registry and would have to be bundled into the script. ABX directory builds do not have this limit.
 
 ## Verifying changes

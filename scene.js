@@ -12,7 +12,7 @@ import { Area } from "./area.js";
 import { sanitizeScreenPolygon } from "./clipping.js";
 import { buildSceneShadows } from "./dropShadows.js";
 import { FLOOR_HALF_SIZE } from "./sceneGeometry.js";
-import { buildVisibleFaceData, clipFacesByScreenOcclusion } from "./visibleSides.js";
+import { findVisibleSides } from "./visibleSides.js";
 
 const CONTAINER_SIZE = 4.8;
 const WALL_HEIGHT = 11;
@@ -274,7 +274,7 @@ export class Scene {
   capture(width, height) {
     this.scene.updateMatrixWorld();
     this.camera.updateMatrixWorld();
-    const sides = clipFacesByScreenOcclusion(buildVisibleFaceData(this, width, height));
+    const sides = findVisibleSides(this, width, height);
     const pieces = sides.flatMap((side) => side.clippedScreenPolygons
       .map(sanitizeScreenPolygon)
       .filter(Boolean)
