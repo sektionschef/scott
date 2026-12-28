@@ -199,52 +199,14 @@
         </details>
 
         <details>
-          <summary>Shadow debug</summary>
+          <summary>Drop shadows</summary>
           <div>
             <div class="buttons" style="gap:6px;">
               <label
-                title="Overlay debug fills in SVG export: green for floor shadow polygons, red for cube shadow polygons.">
-                fills
-                <input id="shadowDebugFillToggle" type="checkbox"
-                  title="Enable red/green diagnostic fills in the exported SVG." />
-              </label>
-            </div>
-          </div>
-        </details>
-
-        <details>
-          <summary>FilledPath export</summary>
-          <div>
-            <div class="buttons" style="gap:6px;">
-              <label
-                title="Ribbon width of each filledPath stroke. Larger values make strokes thicker.">
-                width
-                <input id="filledPathWidthInput" type="number" step="0.05"
-                  min="0.2"
-                  max="3" style="width:62px;" value="1.0"
-                  title="FilledPath ribbon width. Typical range: 0.6-1.8." />
-              </label>
-              <label
-                title="Random offset amount for filledPath endpoints. Higher values look rougher.">
-                jitter
-                <input id="filledPathJitterInput" type="number" step="0.05"
-                  min="0"
-                  max="2" style="width:62px;" value="1.5"
-                  title="FilledPath jitter amount. Typical range: 0.6-1.6." />
-              </label>
-              <label
-                title="Curve bend factor for filledPath shape. Negative and positive values change bow direction.">
-                bend
-                <input id="filledPathBendInput" type="number" step="0.01"
-                  min="-0.4"
-                  max="0.4" style="width:62px;" value="-0.05"
-                  title="FilledPath bend. Typical range: -0.12 to 0.12." />
-              </label>
-              <label title="Stable seed for export hatching randomness.">
-                seed
-                <input id="filledPathSeedInput" type="number" step="1" min="1"
-                  max="2147483646" style="width:92px;" value="12345"
-                  title="Hatching seed. Same seed keeps pattern identity stable across parameter edits." />
+                title="Draw the drop shadows green on the floor and red on cubes, in the sketch and in all exports.">
+                green and red
+                <input id="shadowColorToggle" type="checkbox"
+                  title="Draw the drop shadows green on the floor and red on cubes." />
               </label>
             </div>
           </div>
@@ -255,10 +217,10 @@
     </div>
 
     <script src="./gaussian.js?v=20260610-1"></script>
-    <script src="./utilsSVG.js?v=20261220-1"></script>
+    <script src="./utilsSVG.js?v=20261228-1"></script>
     <script src="./paperBackgroundTexture.js?v=20260610-1"></script>
     <script type="module"
       src="./polygon-clipping.umd.min.js?v=20260610-1"></script>
-    <script type="module" src="./camogli-3d.js?v=20261228-4"></script>
+    <script type="module" src="./camogli-3d.js?v=20261228-5"></script>
   </body>
 </html>

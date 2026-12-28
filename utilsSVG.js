@@ -1,5 +1,6 @@
+// Draws from Math.random, so that Artwork's seeded generator covers it, too.
 function getRandomFromInterval(min, max) {
-    return Seed.rand() * (max - min) + min;
+    return Math.random() * (max - min) + min;
 }
 
 
