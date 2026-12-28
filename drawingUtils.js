@@ -12,7 +12,7 @@ export function sanitizeIntegerSeed(value, fallback = HATCH_SEED_MIN) {
   return Math.min(HATCH_SEED_MAX, Math.max(HATCH_SEED_MIN, Math.round(numeric)));
 }
 
-function createMulberry32(seed) {
+export function createMulberry32(seed) {
   let state = seed >>> 0;
   return () => {
     state += 0x6D2B79F5;
