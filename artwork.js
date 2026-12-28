@@ -4,11 +4,11 @@
 
 import {
   buildFaceBrightnessNormalization,
-  buildStudioFaceHatchStyle,
-  buildStudioHatchSvgForFacePolygon,
   createDefaultBrightnessProfile,
+  defaultShadowHatching,
+  hatchingSettingsForArea,
   STANDARD_HATCHING,
-} from "./hatching.js";
+} from "./hatchingRules.js";
 import { pointsToSvgString, sanitizeHexColor, sanitizeSvgColor, withSeededMathRandom } from "./drawingUtils.js";
 
 const EXPORT_FRAME_PX = 36;
@@ -35,13 +35,6 @@ export const STANDARD_PAPER = {
   contrast: 1.16,
 };
 
-// Hatching of the drop shadows, by the surface they fall on. Only used by the
-// shadow style "hatch".
-export const SHADOW_LOOKS = {
-  floor: { brightness: 0.12, spacing: 0.85 },
-  cube: { brightness: 0.08, spacing: 0.75 },
-};
-
 // Shadows are flat dark areas, so that they stand apart from the hatched sides.
 // The style "color" fills them green on the floor and red on cubes, "hatch"
 // hatches them.
@@ -51,6 +44,8 @@ const SHADOW_FILLS = {
   dark: { floor: "#141414", cube: "#141414" },
   color: { floor: "#1f8a4c", cube: "#c22f2a" },
 };
+// Outline of the sides in the face style "flat".
+const FLAT_OUTLINE = { color: "#151515", opacity: 0.36, width: 0.85 };
 
 // `look` holds everything that can be tuned; missing entries use the standard:
 // - hatching: strokes and circles, including `hatchSeed`
@@ -59,10 +54,10 @@ const SHADOW_FILLS = {
 // - appearance: frame, background and noise
 // - shadowStyle: one of SHADOW_STYLES
 // - faceStyle: "hatched", or "flat" for plain sides with an outline
-// - sides: hatching of single shadows, by the ids of shadowSideId()
+// - sides: hatching of single shadows, by the ids of their areas
 //
 // A `drawing` is what the scene hands over: { width, height, faces, shadows },
-// all in drawing coordinates, with the farthest side first.
+// where faces and shadows are lists of Area, with the farthest side first.
 //
 // All randomness starts at `hatchSeed` on every call, so the same drawing with
 // the same look always gives the same SVG.
@@ -109,64 +104,58 @@ export class Artwork {
     const paperTexture = buildPaperTextureOverlay(paper.content, paper.defs);
     const frame = buildSvgFrameParts(width, height, "artworkFrame", this.appearance);
     const noise = buildSvgNoiseLayer(width, height, "artwork", this.appearance);
-    const drawShadow = (shadow) => this.buildShadowSvg(shadow, shadowSideId(shadow, shadows.indexOf(shadow)), selection);
-    const floorShadows = shadows.filter((shadow) => shadow.target.kind === "floor").map(drawShadow).join("");
-    const sides = this.buildSidesSvg(faces, groupCubeShadowsByFace(shadows), drawShadow, selection);
+    const normalization = buildFaceBrightnessNormalization(faces);
+    const areas = orderAreas(faces, shadows)
+      .map((area) => area.toSvg(this.lookOf(area, normalization), buildSelectionOverlay(area, selection)))
+      .join("");
 
     return `<defs>${paper.defs}${frame.defs}${noise.defs}</defs>${frame.background}${frame.before}`
-      + `<g id="paperAgedArtwork">${paper.content}${floorShadows}${sides}${paperTexture}</g>`
+      + `<g id="paperAgedArtwork">${paper.content}${areas}${paperTexture}</g>`
       + `${noise.content}${frame.after}${frame.overlay}`;
   }
 
-  buildSidesSvg(faces, cubeShadowsByFace, drawShadow, selection) {
-    const brightnessNormalization = buildFaceBrightnessNormalization(faces);
-    return faces.map((face, index) => {
-      const side = this.buildFaceSvg(face, faceSideId(face, index), brightnessNormalization, selection);
-      // A side can consist of several visible pieces. Its shadows follow the last
-      // one, so that they lie on the side and nearer cubes still cover them.
-      const key = shadowTargetKey(face);
-      const isLastPiece = index + 1 === faces.length || shadowTargetKey(faces[index + 1]) !== key;
-      const faceShadows = isLastPiece ? (cubeShadowsByFace.get(key) || []) : [];
-      return side + faceShadows.map(drawShadow).join("");
-    }).join("");
+  lookOf(area, normalization) {
+    return area.layer === "shadow" ? this.shadowLook(area) : this.sideLook(area, normalization);
   }
 
-  buildFaceSvg(face, id, brightnessNormalization, selection) {
-    const points = pointsToSvgString(face.polygon);
-    const fill = resolveCubeFillColorFromPaper(this.paper);
-    const overlay = buildSelectionOverlay(points, id, selection);
+  sideLook(side, normalization) {
+    const fill = { color: resolveCubeFillColorFromPaper(this.paper), opacity: 1 };
     if (this.faceStyle === "flat") {
-      return `<g data-face-id="${id}"><polygon points="${points}" fill="${fill}" stroke="#151515" stroke-opacity="0.36" stroke-width="0.85" />${overlay}</g>`;
+      return { fill, outline: FLAT_OUTLINE };
     }
-    const style = buildStudioFaceHatchStyle(face, face.polygon, this.hatching, brightnessNormalization, null, this.brightnessProfile);
-    const hatching = buildStudioHatchSvgForFacePolygon(face.polygon, style);
-    return `<g data-face-id="${id}"><polygon points="${points}" fill="${fill}" stroke="none" />${hatching}${overlay}</g>`;
+    return { fill, hatching: hatchingSettingsForArea(side, this.hatching, { normalization, profile: this.brightnessProfile }) };
   }
 
-  buildShadowSvg(shadow, id, selection) {
-    const content = this.shadowStyle === "hatch" ? this.buildShadowHatchSvg(shadow, id) : buildShadowFillSvg(shadow, this.shadowStyle);
-    return `<g data-face-id="${id}" data-layer="shadow">${content}${buildSelectionOverlay(pointsToSvgString(shadow.polygon), id, selection)}</g>`;
-  }
-
-  buildShadowHatchSvg(shadow, id) {
-    const pseudoFace = { brightness: SHADOW_LOOKS[shadow.target.kind].brightness, shadowStrength: 1 };
-    const side = this.sideById.get(id) || defaultShadowHatching(shadow);
-    const style = buildStudioFaceHatchStyle(pseudoFace, shadow.polygon, this.hatching, null, side, this.brightnessProfile);
-    style.clipRings = [shadow.polygon, ...shadow.holes];
-    return buildStudioHatchSvgForFacePolygon(shadow.polygon, style);
+  shadowLook(shadow) {
+    if (this.shadowStyle !== "hatch") {
+      return { fill: { color: SHADOW_FILLS[this.shadowStyle][shadow.target.kind], opacity: SHADOW_FILL_OPACITY } };
+    }
+    const override = this.sideById.get(shadow.id) || defaultShadowHatching(shadow);
+    return { hatching: hatchingSettingsForArea(shadow, this.hatching, { override, profile: this.brightnessProfile }) };
   }
 }
 
-export function defaultShadowHatching(shadow) {
-  const { spacing } = SHADOW_LOOKS[shadow.target.kind];
-  return { hatchMode: "cross", hatchSpacing: spacing, circleSpacing: spacing, hatchColor: null };
+// Floor shadows first, then the sides from far to near, each with its shadows.
+function orderAreas(faces, shadows) {
+  const ordered = shadows.filter((shadow) => shadow.target.kind === "floor");
+  faces.forEach((side, index) => {
+    ordered.push(side);
+    // A side can consist of several visible pieces. Its shadows follow the last
+    // one, so that they lie on the side and nearer cubes still cover them.
+    const next = faces[index + 1];
+    if (!next || !next.liesOnSameSurface(side)) {
+      ordered.push(...shadows.filter((shadow) => shadow.liesOnSameSurface(side)));
+    }
+  });
+  return ordered;
 }
 
 // Outline of the selected side and an invisible click target.
-function buildSelectionOverlay(points, id, selection) {
+function buildSelectionOverlay({ id, polygon }, selection) {
   if (!selection) {
     return "";
   }
+  const points = pointsToSvgString(polygon);
   const isSelected = selection.selectedId === id;
   return `<polygon points="${points}" fill="none" stroke="${isSelected ? "#d6a65f" : "none"}" stroke-width="${isSelected ? "2.2" : "0"}" pointer-events="none" /><polygon points="${points}" fill="rgba(0,0,0,0.001)" stroke="none" data-face-hit="1" data-face-id="${id}" style="cursor:pointer;" />`;
 }
@@ -278,36 +267,4 @@ export function buildPaperTextureOverlay(paperContent = "", defs = "") {
     ? `<g opacity="0.9" filter="url(#paperDirtyObjectFilter)">${overlayContent}</g>`
     : "";
   return `<g id="paperTextureOverlay" pointer-events="none">${directPass}${filteredPass}</g>`;
-}
-
-function buildShadowFillSvg(shadow, shadowStyle) {
-  return `<path d="${shadowOutlinePath(shadow)}" fill="${SHADOW_FILLS[shadowStyle][shadow.target.kind]}" fill-opacity="${SHADOW_FILL_OPACITY}" fill-rule="evenodd" stroke="none" />`;
-}
-
-export function faceSideId(face, index) {
-  return `face:${face.cubeIndex}:${face.faceName}:${index}`;
-}
-
-export function shadowSideId(shadow, index) {
-  return `${shadow.target.kind}Shadow:${index}`;
-}
-
-// SVG path of the outline and the holes; needs fill-rule="evenodd".
-function shadowOutlinePath(shadow) {
-  return [shadow.polygon, ...shadow.holes].map((ring) => `M${pointsToSvgString(ring)}Z`).join("");
-}
-
-function shadowTargetKey(target) {
-  return `${target.cubeIndex}:${target.faceName}`;
-}
-
-function groupCubeShadowsByFace(shadows) {
-  const byFace = new Map();
-  for (const shadow of shadows) {
-    if (shadow.target.kind === "cube") {
-      const key = shadowTargetKey(shadow.target);
-      byFace.set(key, [...(byFace.get(key) || []), shadow]);
-    }
-  }
-  return byFace;
 }

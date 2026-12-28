@@ -51,7 +51,7 @@ The studio advances physics in real time, so the same hash can settle slightly d
 
 ## Standard look
 
-The default look is defined once and used by the studio and the release render: `STANDARD_HATCHING` in `hatching.js`, `STANDARD_PAPER` in `artwork.js`, and `DEFAULT_LOOK` in `camogli-3d.js`, which adds frame, background and noise and applies the URL parameters. Hatch mode and spacing of each face follow from its brightness (`studioDefaultHatchMode`, `studioDefaultSpacingForBrightness`), so they work for every hash.
+The default look is defined once and used by the studio and the release render: `STANDARD_HATCHING` in `hatchingRules.js`, `STANDARD_PAPER` in `artwork.js`, and `DEFAULT_LOOK` in `camogli-3d.js`, which adds frame, background and noise and applies the URL parameters. Hatch mode and spacing of each face follow from its brightness (`studioDefaultHatchMode`, `studioDefaultSpacingForBrightness`), so they work for every hash.
 
 The parameters from the studio's "Copy Studio + Paper Params" button override these defaults when they are added to the URL. The exception is the per-face list (`studio=`): its ids belong to one composition, and the renderer takes face hatching from the brightness bins instead.
 
@@ -73,7 +73,11 @@ The result is a list of plain areas: `{ target, polygon, holes }`, where `target
 - `camogli-3d.html`: studio shell and controls UI.
 - `camogli-3d.js`: physics, camera, visible sides, drop shadows and studio UI.
 - `artwork.js`: the class `Artwork`, the only renderer. It puts paper, shadows, sides and frame in order and writes the SVG.
-- `hatching.js`: strokes and hatching of polygons, and the hatching rules by brightness.
+- `area.js`: the class `Area`, a visible piece of a cube side or a drop shadow. Both are the same class with different data.
+- `hatching.js`: the class `Hatching`, which fills one polygon with strokes and small circles.
+- `stroke.js`: the class `Stroke`, one stroke as if drawn by hand.
+- `hatchingRules.js`: the standard hatching and the rules that derive the hatching of an area from its brightness.
+- `polygon.js`: plane geometry for the hatching.
 - `drawingUtils.js`: seeded randomness, colour checks and SVG point lists for the drawing modules.
 - `seed.js`: hash, PRNG, features.
 - `utilsSVG.js`, `gaussian.js`: math, random and SVG helpers loaded as globals.
@@ -89,7 +93,7 @@ The result is a list of plain areas: `{ target, polygon, holes }`, where `target
 
 ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this repo as a directory build: `abx deploy-code --code-dir <dir> --backend arweave` (or `ipfs` with a dedicated gateway). The resolver serves `index.html` with `window.abxTokenData` injected, so the vendored Three.js r164 and cannon-es work as they are.
 
-- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `artwork.js`, `hatching.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `paperBackgroundTexture.js`, `polygon-clipping.umd.min.js` and `vendor/`.
+- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `artwork.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `paperBackgroundTexture.js`, `polygon-clipping.umd.min.js` and `vendor/`.
 - A render takes about 15 to 20 seconds in headless Chromium without a GPU. The ABX still capture waits 10 seconds by default, so set the collection parameter `render.captureDelay` to at least `60000`.
 - Set `render.aspectRatio` to `1.7778` (16:9) so stills are not letterboxed.
 - Traits: only `Cube Count`, which is always 30 unless the URL overrides it.

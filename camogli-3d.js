@@ -2,30 +2,28 @@ import "./seed.js";
 import * as THREE from "./vendor/three/three.module.js";
 import { OrbitControls } from "./vendor/three/examples/jsm/controls/OrbitControls.js";
 import * as CANNON from "./vendor/cannon-es/cannon-es.js";
+import { Area } from "./area.js";
 import {
   Artwork,
   buildPaperBackground,
   buildPaperTextureOverlay,
-  defaultShadowHatching,
   EXPORT_BACKGROUND_COLOR,
   EXPORT_FRAME_COLOR,
-  faceSideId,
   resolvePaperColor,
-  SHADOW_LOOKS,
   SHADOW_STYLES,
-  shadowSideId,
   STANDARD_PAPER,
 } from "./artwork.js";
 import {
   buildFaceBrightnessNormalization,
   createDefaultBrightnessProfile,
+  defaultShadowHatching,
   faceStudioBrightness,
   normalizeFaceBrightness,
   profileBinIndexFromBrightness,
   STANDARD_HATCHING,
   studioDefaultHatchMode,
   studioDefaultSpacingForBrightness,
-} from "./hatching.js";
+} from "./hatchingRules.js";
 import { clamp01, sanitizeHexColor, sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
 
 // Match legacy debug runtime randomness: gaussianRand() uses Math.random internally.
@@ -968,8 +966,8 @@ function selectedShadowStyle() {
   return DEFAULT_LOOK.shadowStyle === "color" ? "dark" : DEFAULT_LOOK.shadowStyle;
 }
 
-// Turns the visible sides into the drawing that Artwork expects: every visible
-// piece of a side is a face of its own.
+// Turns the scene data into the drawing that Artwork expects: every visible
+// piece of a side and every drop shadow is an Area.
 function buildLabSceneFromExportData(exportData) {
   if (!exportData || !Array.isArray(exportData.faces)) {
     return null;
@@ -982,18 +980,12 @@ function buildLabSceneFromExportData(exportData) {
       if (!sanitized || sanitized.length < 3) {
         continue;
       }
-      faces.push({
-        brightness: Number(face.brightness || 0),
-        shadowStrength: Number(face.shadowStrength || 0),
-        cubeIndex: face.cubeIndex ?? "?",
-        faceName: face.faceName || "face",
-        polygon: sanitized,
-      });
+      faces.push(Area.side({ ...face, polygon: sanitized }, faces.length));
     }
   }
   return {
     faces,
-    shadows: Array.isArray(exportData.shadows) ? exportData.shadows : [],
+    shadows: (exportData.shadows || []).map((shadow, index) => Area.shadow(shadow, index)),
     width: Number(exportData.width || 1200),
     height: Number(exportData.height || 900),
   };
@@ -1002,10 +994,9 @@ function buildLabSceneFromExportData(exportData) {
 function buildLabStudioState(parsedScene) {
   const sides = [];
   parsedScene.faces.forEach((face, index) => {
-    const id = faceSideId(face, index);
     const defaultBrightness = faceStudioBrightness(face);
     sides.push({
-      id,
+      id: face.id,
       target: "face",
       targetIndex: index,
       hatchMode: studioDefaultHatchMode(defaultBrightness),
@@ -1017,7 +1008,7 @@ function buildLabStudioState(parsedScene) {
 
   (parsedScene.shadows || []).forEach((shadow, index) => {
     sides.push({
-      id: shadowSideId(shadow, index),
+      id: shadow.id,
       target: "shadow",
       targetIndex: index,
       ...defaultShadowHatching(shadow),
@@ -1556,19 +1547,8 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     if (!labParsedScene || !sideId) {
       return null;
     }
-    if (sideId.startsWith("face:")) {
-      const parts = sideId.split(":");
-      const index = Number(parts[parts.length - 1]);
-      const face = Number.isFinite(index) ? labParsedScene.faces[index] : null;
-      return Number.isFinite(face?.brightness) ? face.brightness : null;
-    }
-    if (sideId.startsWith("floorShadow:")) {
-      return SHADOW_LOOKS.floor.brightness;
-    }
-    if (sideId.startsWith("cubeShadow:")) {
-      return SHADOW_LOOKS.cube.brightness;
-    }
-    return null;
+    const area = [...labParsedScene.faces, ...labParsedScene.shadows].find(({ id }) => id === sideId);
+    return area ? area.brightness : null;
   }
 
   function selectedFaceBin(side) {
