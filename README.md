@@ -2,7 +2,11 @@
 
 Generative artwork: a pile of cubes dropped into a box by a physics simulation, then exported as a hatched, pencil-on-paper SVG. Each token hash produces one composition.
 
-Plain browser JavaScript with ES modules. No build step.
+![A pile of hatched cubes on textured grey paper](docs/camogli-cubes.jpg)
+
+_Collector view for the hash `0x680f6a3126a1e6994f73c2d5849aeaf8d5d2a56eeebc3203571a52106258e3e5`._
+
+Plain browser JavaScript with ES modules. There is no build step and nothing to install; all libraries are vendored.
 
 ## Quick start
 
@@ -17,6 +21,19 @@ python3 -m http.server 3301
 - Release render inside the studio shell: `http://localhost:3301/camogli-3d.html?release=1&hash=0x<64 hex characters>`
 - Paper texture lab: `http://localhost:3301/debugPaperBackground.html`
 
+Without a `hash`, the page picks a random one on every load.
+
+## Using the studio
+
+1. Open `camogli-3d.html` and wait until the cubes settle. The scene freezes when they have come to rest, or after 18 seconds.
+2. Orbit, zoom and pan to choose the view. "Set as default view" and "Save settled layout" keep the view and the pile in the browser's localStorage.
+3. Press "Export SVG". This downloads an SVG and opens the "Sketch" tab, where paper, hatching, frame and background can be tuned. "Export SVG (no shadows)" opens the same tab without shadows and downloads nothing.
+4. Press "Download SVG" in the "Sketch" tab to save the tuned result.
+
+The file from "Export SVG" comes from an older renderer with fainter shadows. "Download SVG" in the "Sketch" tab gives the look of the collector view. "Export Grayscale SVG" is a third, legacy style with flat faces.
+
+The studio advances physics in real time, so the same hash can settle slightly differently there. Only release mode is reproducible.
+
 ## Randomness and release mode
 
 - `seed.js` provides all randomness. It reads the ABX token data `seed` (`window.abxTokenData` or `?abx=`, resolved by `vendor/abx/abx.js`), else `window.tokenData.hash` (classic Art Blocks), else `?hash=0x...` locally, else generates a random hash. It seeds two sfc32 generators from the two halves of the 32-byte hash (`Seed.rand`) and publishes traits on `window.$features` and through `abx.traits()` (`Seed.setFeatures`).
@@ -27,8 +44,8 @@ python3 -m http.server 3301
   - renders and exports at a fixed 1600 x 900 with pixel ratio 1 and only scales the result for display, so the artwork does not depend on window size or screen density;
   - disables the orbit controls, so dragging the live view cannot change the composition;
   - ignores studio presets saved in localStorage;
-  - renders the final SVG once the cubes settle (or after 18 simulated seconds) and calls `abx.done()` and `$renderPreview()`.
-  - draws the artwork with the studio's sketch renderer (`buildReleaseArtworkSvg`), so the collector view and the studio show the same look.
+  - renders the final SVG once the cubes settle (or after 18 simulated seconds) and calls `abx.done()` and `$renderPreview()`;
+  - draws the artwork with the studio's sketch renderer (`buildReleaseArtworkSvg`), so the collector view and the studio's "Sketch" tab show the same look.
 - `?cubeCount=` (6 to 80, default 30) overrides the cube count in release mode.
 
 ## Standard look
@@ -50,7 +67,8 @@ The studio preset "Scott Default" is always built from these defaults. Save your
 - `polygon-clipping.umd.min.js`: polygon union and difference for face and shadow clipping.
 - `vendor/three/`, `vendor/cannon-es/`: Three.js r164 and cannon-es, vendored.
 - `vendor/abx/abx.js`: the ABX runtime helper (MIT), copied from github.com/ArtBlocks/abx.
-- `examples/`: sample SVG exports.
+- `docs/`: the image in this README.
+- `examples/`: SVG exports from May 2026, made before the current standard look.
 - `noisy_paper_spike/`, `neno*.html`, `sketch.svg`, `stroke.svg`: paper and stroke experiments, not loaded by the studio.
 
 ## Publishing on ABX
@@ -74,4 +92,4 @@ ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this 
 
 ## License
 
-See `LICENSE`.
+MIT, see `LICENSE`. The vendored libraries keep their own licenses.
