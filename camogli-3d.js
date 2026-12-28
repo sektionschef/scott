@@ -2171,6 +2171,15 @@ const SHADOW_LOOKS = {
   cube: { brightness: 0.08, spacing: 0.75 },
 };
 
+// Shadows are flat dark areas, so that they stand apart from the hatched sides.
+// "?shadowStyle=hatch" draws them hatched instead.
+const SHADOW_STYLE = searchParams.get("shadowStyle") === "hatch" ? "hatch" : "fill";
+const SHADOW_FILL = { color: "#141414", opacity: 0.55 };
+
+function buildShadowFillSvg(shadow) {
+  return `<path d="${shadowOutlinePath(shadow)}" fill="${SHADOW_FILL.color}" fill-opacity="${SHADOW_FILL.opacity}" fill-rule="evenodd" stroke="none" />`;
+}
+
 function shadowSideId(shadow, index) {
   return `${shadow.target.kind}Shadow:${index}`;
 }
@@ -2380,13 +2389,16 @@ function renderSvgHatch3DPreview(svgNode, parsedScene, labGlobals, labState, onS
       }
     }
 
-    const drawShadow = (shadow) => {
-      const sideId = shadowSideId(shadow, shadows.indexOf(shadow));
+    const buildShadowHatchSvg = (shadow, sideId) => {
       const pseudoFace = { brightness: SHADOW_LOOKS[shadow.target.kind].brightness, shadowStrength: 1 };
       const style = buildStudioFaceHatchStyle(pseudoFace, shadow.polygon, labGlobals, null, sideById.get(sideId) || null, brightnessProfile);
       style.clipRings = [shadow.polygon, ...shadow.holes];
-      const { svg: hatchSvg } = buildStudioHatchSvgForFacePolygon(pseudoFace, shadow.polygon, style);
-      return `<g data-face-id="${sideId}" data-layer="shadow">${hatchSvg}${selectionOverlay(pointsToSvgString(shadow.polygon), sideId)}</g>`;
+      return buildStudioHatchSvgForFacePolygon(pseudoFace, shadow.polygon, style).svg;
+    };
+    const drawShadow = (shadow) => {
+      const sideId = shadowSideId(shadow, shadows.indexOf(shadow));
+      const content = SHADOW_STYLE === "fill" ? buildShadowFillSvg(shadow) : buildShadowHatchSvg(shadow, sideId);
+      return `<g data-face-id="${sideId}" data-layer="shadow">${content}${selectionOverlay(pointsToSvgString(shadow.polygon), sideId)}</g>`;
     };
     html += shadows.filter((shadow) => shadow.target.kind === "floor").map(drawShadow).join("");
     const cubeShadowsByFace = groupCubeShadowsByFace(shadows);
@@ -4023,15 +4035,19 @@ function safePolygonOp(polygonClipping, operation, ...args) {
   }
 }
 
+// SVG path of the outline and the holes; needs fill-rule="evenodd".
+function shadowOutlinePath(shadow) {
+  return [shadow.polygon, ...shadow.holes].map((ring) => `M${pointsToSvgString(ring)}Z`).join("");
+}
+
 function buildShadowDebugFillLayer(shadows) {
   if (!shadowExportSettings.debugFillOverlay) {
     return "";
   }
   const { debugFloorFill, debugCubeFill, debugFillOpacity } = shadowExportSettings;
   const fills = shadows.map((shadow) => {
-    const outline = [shadow.polygon, ...shadow.holes].map((ring) => `M${pointsToSvgString(ring)}Z`).join("");
     const isFloor = shadow.target.kind === "floor";
-    return `<path d="${outline}" fill="${isFloor ? debugFloorFill : debugCubeFill}" fill-opacity="${debugFillOpacity}" fill-rule="evenodd" stroke="none" data-layer="${isFloor ? "floor" : "cube"}ShadowDebugFill" />`;
+    return `<path d="${shadowOutlinePath(shadow)}" fill="${isFloor ? debugFloorFill : debugCubeFill}" fill-opacity="${debugFillOpacity}" fill-rule="evenodd" stroke="none" data-layer="${isFloor ? "floor" : "cube"}ShadowDebugFill" />`;
   });
   return `<g id="shadowDebugFill">${fills.join("\n")}</g>`;
 }
