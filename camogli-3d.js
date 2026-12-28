@@ -64,11 +64,6 @@ const exportNoShadowSvgButton = document.getElementById("exportNoShadowSvgButton
 const saveLayoutButton = document.getElementById("saveLayoutButton");
 const restoreLayoutButton = document.getElementById("restoreLayoutButton");
 const resetStateButton = document.getElementById("resetStateButton");
-const shadowDeltaInput = document.getElementById("shadowDeltaInput");
-const shadowMinCompInput = document.getElementById("shadowMinCompInput");
-const shadowSimplifyFloorInput = document.getElementById("shadowSimplifyFloorInput");
-const shadowSimplifyCubeInput = document.getElementById("shadowSimplifyCubeInput");
-const shadowRasterToggle = document.getElementById("shadowRasterToggle");
 const shadowDebugFillToggle = document.getElementById("shadowDebugFillToggle");
 const filledPathWidthInput = document.getElementById("filledPathWidthInput");
 const filledPathJitterInput = document.getElementById("filledPathJitterInput");
@@ -94,7 +89,6 @@ const DEBUG_SVG_HATCHING_LAB = searchParams.get("debugSvgHatching") === "1" || s
 const DEBUG_EXPORT_HATCH = searchParams.get("debugExportHatch") === "1" || searchParams.get("debug") === "exportHatch";
 const DEBUG_EXPORT_HATCH_LABELS = searchParams.get("debugExportHatchLabels") === "1" || DEBUG_EXPORT_HATCH;
 const DEBUG_EXPORT_HATCH_VERBOSE = searchParams.get("debugExportHatchVerbose") === "1";
-const EXPERIMENTAL_RASTER_SHADOW_EXPORT = searchParams.get("rasterShadowExport") !== "0";
 
 function resolveCubeCount() {
   const urlValue = RELEASE_MODE ? searchParams.get("cubeCount") : null;
@@ -149,11 +143,6 @@ function withSeededMathRandom(seed, callback) {
 }
 
 const shadowExportSettings = {
-  useRaster: EXPERIMENTAL_RASTER_SHADOW_EXPORT,
-  deltaThreshold: readNumberParam("shadowDelta", 0.005, 0.005, 0.08),
-  minComponentRatio: readNumberParam("shadowMinComp", 0.00002, 0.00002, 0.002),
-  simplifyFloor: readNumberParam("shadowSimplifyFloor", 0.5, 0.5, 8),
-  simplifyCube: readNumberParam("shadowSimplifyCube", 0.5, 0.5, 8),
   debugFillOverlay: searchParams.get("shadowDebugFill") === "1",
   debugFloorFill: "#1db55a",
   debugCubeFill: "#d64040",
@@ -528,6 +517,7 @@ const FALLBACK_VIEW = {
   target: { x: 0, y: 1.5, z: 0.2 },
 };
 const SHADOW_PLANE_Y = 0;
+const FLOOR_HALF_SIZE = { x: 14, z: 14 };
 const CUBE_LOCAL_VERTICES = [
   new THREE.Vector3(-0.5, -0.5, -0.5),
   new THREE.Vector3(0.5, -0.5, -0.5),
@@ -565,13 +555,13 @@ function disposeObject(object) {
 }
 
 function makeGround() {
-  const groundShape = new CANNON.Box(new CANNON.Vec3(14, 0.5, 14));
+  const groundShape = new CANNON.Box(new CANNON.Vec3(FLOOR_HALF_SIZE.x, 0.5, FLOOR_HALF_SIZE.z));
   const groundBody = new CANNON.Body({ mass: 0, material: new CANNON.Material("ground") });
   groundBody.addShape(groundShape);
   groundBody.position.set(0, -0.5, 0);
   world.addBody(groundBody);
 
-  const groundMesh = new THREE.Mesh(new THREE.BoxGeometry(28, 1, 28), materials.ground);
+  const groundMesh = new THREE.Mesh(new THREE.BoxGeometry(FLOOR_HALF_SIZE.x * 2, 1, FLOOR_HALF_SIZE.z * 2), materials.ground);
   groundMesh.receiveShadow = true;
   groundMesh.position.copy(groundBody.position);
   scene.add(groundMesh);
@@ -759,33 +749,6 @@ function updateStatus(state, detail) {
 }
 
 function syncShadowSettingsFromUi() {
-  if (shadowRasterToggle) {
-    shadowExportSettings.useRaster = Boolean(shadowRasterToggle.checked);
-  }
-  if (shadowDeltaInput) {
-    const value = Number(shadowDeltaInput.value);
-    if (Number.isFinite(value)) {
-      shadowExportSettings.deltaThreshold = Math.min(0.08, Math.max(0.005, value));
-    }
-  }
-  if (shadowMinCompInput) {
-    const value = Number(shadowMinCompInput.value);
-    if (Number.isFinite(value)) {
-      shadowExportSettings.minComponentRatio = Math.min(0.002, Math.max(0.00002, value));
-    }
-  }
-  if (shadowSimplifyFloorInput) {
-    const value = Number(shadowSimplifyFloorInput.value);
-    if (Number.isFinite(value)) {
-      shadowExportSettings.simplifyFloor = Math.min(8, Math.max(0.5, value));
-    }
-  }
-  if (shadowSimplifyCubeInput) {
-    const value = Number(shadowSimplifyCubeInput.value);
-    if (Number.isFinite(value)) {
-      shadowExportSettings.simplifyCube = Math.min(8, Math.max(0.5, value));
-    }
-  }
   if (shadowDebugFillToggle) {
     shadowExportSettings.debugFillOverlay = Boolean(shadowDebugFillToggle.checked);
   }
@@ -815,26 +778,6 @@ function syncShadowSettingsFromUi() {
 }
 
 function bindShadowSettingInputs() {
-  if (shadowRasterToggle) {
-    shadowRasterToggle.checked = shadowExportSettings.useRaster;
-    shadowRasterToggle.addEventListener("change", syncShadowSettingsFromUi);
-  }
-  if (shadowDeltaInput) {
-    shadowDeltaInput.value = shadowExportSettings.deltaThreshold.toFixed(3);
-    shadowDeltaInput.addEventListener("change", syncShadowSettingsFromUi);
-  }
-  if (shadowMinCompInput) {
-    shadowMinCompInput.value = shadowExportSettings.minComponentRatio.toFixed(5);
-    shadowMinCompInput.addEventListener("change", syncShadowSettingsFromUi);
-  }
-  if (shadowSimplifyFloorInput) {
-    shadowSimplifyFloorInput.value = shadowExportSettings.simplifyFloor.toFixed(1);
-    shadowSimplifyFloorInput.addEventListener("change", syncShadowSettingsFromUi);
-  }
-  if (shadowSimplifyCubeInput) {
-    shadowSimplifyCubeInput.value = shadowExportSettings.simplifyCube.toFixed(1);
-    shadowSimplifyCubeInput.addEventListener("change", syncShadowSettingsFromUi);
-  }
   if (shadowDebugFillToggle) {
     shadowDebugFillToggle.checked = shadowExportSettings.debugFillOverlay;
     shadowDebugFillToggle.addEventListener("change", syncShadowSettingsFromUi);
@@ -1510,32 +1453,60 @@ function hatchIntersectSweepLineWithPolygon(points, sweepDir, lineOffset, hatchD
   return { start: unique[0], end: unique[unique.length - 1] };
 }
 
-function buildPolygonHatchSegments(points, hatchDir, sweepDir, spacing, edgeInset, trimRatio, minVisibleLength) {
+// All stretches of a sweep line inside an area with holes or notches.
+// `rings` is the outline followed by the holes.
+function hatchSpansInsideRings(rings, sweepDir, lineOffset, hatchDir) {
+  const crossings = [];
+  for (const ring of rings) {
+    ring.forEach((a, index) => {
+      const b = ring[(index + 1) % ring.length];
+      const offsetA = hatchDot(a, sweepDir);
+      const offsetB = hatchDot(b, sweepDir);
+      if ((offsetA > lineOffset) !== (offsetB > lineOffset)) {
+        crossings.push(hatchAdd(a, hatchScale(hatchSub(b, a), (lineOffset - offsetA) / (offsetB - offsetA))));
+      }
+    });
+  }
+  crossings.sort((p, q) => hatchDot(p, hatchDir) - hatchDot(q, hatchDir));
+  const spans = [];
+  for (let index = 0; index + 1 < crossings.length; index += 2) {
+    spans.push({ start: crossings[index], end: crossings[index + 1] });
+  }
+  return spans;
+}
+
+function hatchPointInRings(point, rings) {
+  return rings.filter((ring) => hatchPointInPolygon(point, ring)).length % 2 === 1;
+}
+
+// Without `rings`, a stroke runs from the first to the last crossing of the
+// outline and so bridges notches. With `rings`, strokes stay inside the area.
+function buildPolygonHatchSegments(points, hatchDir, sweepDir, spacing, edgeInset, trimRatio, minVisibleLength, rings = null) {
+  const sweepLine = (offset) => (rings
+    ? hatchSpansInsideRings(rings, sweepDir, offset, hatchDir)
+    : [hatchIntersectSweepLineWithPolygon(points, sweepDir, offset, hatchDir)].filter(Boolean));
   const minOffset = Math.min(...points.map((point) => hatchDot(point, sweepDir)));
   const maxOffset = Math.max(...points.map((point) => hatchDot(point, sweepDir)));
   const segments = [];
 
   for (let offset = minOffset; offset <= maxOffset; offset += spacing) {
-    const segment = hatchIntersectSweepLineWithPolygon(points, sweepDir, offset, hatchDir);
-    if (!segment) {
-      continue;
+    for (const segment of sweepLine(offset)) {
+      const direction = hatchNormalize(hatchSub(segment.end, segment.start));
+      const segmentLength = hatchLength(hatchSub(segment.end, segment.start));
+      const trim = Math.min(edgeInset, Math.max(0, segmentLength * trimRatio));
+      if (segmentLength <= trim * 2 + minVisibleLength) {
+        continue;
+      }
+      segments.push({
+        start: hatchAdd(segment.start, hatchScale(direction, trim)),
+        end: hatchAdd(segment.end, hatchScale(direction, -trim)),
+      });
     }
-    const direction = hatchNormalize(hatchSub(segment.end, segment.start));
-    const segmentLength = hatchLength(hatchSub(segment.end, segment.start));
-    const trim = Math.min(edgeInset, Math.max(0, segmentLength * trimRatio));
-    if (segmentLength <= trim * 2 + minVisibleLength) {
-      continue;
-    }
-    segments.push({
-      start: hatchAdd(segment.start, hatchScale(direction, trim)),
-      end: hatchAdd(segment.end, hatchScale(direction, -trim)),
-    });
   }
 
   if (segments.length === 0) {
     const centerOffset = hatchDot(hatchPolygonCentroid(points), sweepDir);
-    const centerSegment = hatchIntersectSweepLineWithPolygon(points, sweepDir, centerOffset, hatchDir);
-    if (centerSegment) {
+    for (const centerSegment of sweepLine(centerOffset)) {
       const direction = hatchNormalize(hatchSub(centerSegment.end, centerSegment.start));
       const segmentLength = hatchLength(hatchSub(centerSegment.end, centerSegment.start));
       const trim = Math.min(edgeInset, Math.max(0, segmentLength * Math.max(0.12, trimRatio - 0.06)));
@@ -1674,6 +1645,7 @@ function buildStudioPolygonHatchStrokeSvg(polygon, style, hatchDir, sweepDir, sp
     style.edgeInset,
     style.hatchParams.trimRatio,
     style.hatchParams.minVisible,
+    style.clipRings,
   );
   let fallbackStrokeCount = 0;
 
@@ -1689,7 +1661,8 @@ function buildStudioPolygonHatchStrokeSvg(polygon, style, hatchDir, sweepDir, sp
   )).join("\n");
 
   // Fallback for heavily clipped or tiny polygons where sweep intersections can underflow.
-  if (segments.length < 2) {
+  // Its strokes can leave the polygon, so areas with exact outlines go without.
+  if (segments.length < 2 && !style.clipRings) {
     const bounds = hatchPolygonBounds(polygon);
     const area = hatchPolygonArea(polygon);
     const shortSide = Math.max(1, Math.min(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY));
@@ -1752,7 +1725,7 @@ function buildStudioPolygonCircleSvg(polygon, style) {
     for (let centerX = bounds.minX + adjustedRadius + rowOffset; centerX <= bounds.maxX - adjustedRadius; centerX += colStep) {
       const jitteredX = centerX + getRandomFromInterval(-jitterAmount, jitterAmount);
       const jitteredY = centerY + getRandomFromInterval(-jitterAmount, jitterAmount);
-      if (!hatchPointInPolygon({ x: jitteredX, y: jitteredY }, polygon)) {
+      if (!hatchPointInRings({ x: jitteredX, y: jitteredY }, style.clipRings || [polygon])) {
         continue;
       }
       svg += `<circle cx="${jitteredX.toFixed(2)}" cy="${jitteredY.toFixed(2)}" r="${adjustedRadius.toFixed(2)}" fill="none" stroke="${style.stroke}" stroke-width="1" stroke-opacity="${style.strokeOpacity}" />`;
@@ -2114,31 +2087,19 @@ function parseFacesFromExportedSvg(svgText) {
     });
   });
 
-  let floorShadowPolygons = [];
-  let cubeShadowPolygons = [];
+  let shadows = [];
   const metadataEl = doc.querySelector("svg > metadata");
   if (metadataEl?.textContent) {
     try {
       const metadata = JSON.parse(metadataEl.textContent);
-      const fromFloor = metadata?.shadowLab?.floorPolygons;
-      const fromCube = metadata?.shadowLab?.cubePolygons;
-      if (Array.isArray(fromFloor)) {
-        floorShadowPolygons = fromFloor
-          .map((polygon) => sanitizeScreenPolygon(polygon))
-          .filter((polygon) => Array.isArray(polygon) && polygon.length >= 3);
-      }
-      if (Array.isArray(fromCube)) {
-        cubeShadowPolygons = fromCube
-          .map((polygon) => sanitizeScreenPolygon(polygon))
-          .filter((polygon) => Array.isArray(polygon) && polygon.length >= 3);
-      }
+      // Exports made before the geometric shadows hold another format.
+      shadows = (metadata?.shadows || []).filter((shadow) => shadow.target && Array.isArray(shadow.polygon) && Array.isArray(shadow.holes));
     } catch (_error) {
-      floorShadowPolygons = [];
-      cubeShadowPolygons = [];
+      shadows = [];
     }
   }
 
-  return { faces, shadowPolygons, floorShadowPolygons, cubeShadowPolygons, bgFill, width, height, viewBox };
+  return { faces, shadowPolygons, shadows, bgFill, width, height, viewBox };
 }
 
 function buildLabSceneFromExportData(exportData) {
@@ -2156,7 +2117,7 @@ function buildLabSceneFromExportData(exportData) {
       faces.push({
         brightness: Number(face.brightness || 0),
         shadowStrength: Number(face.shadowStrength || 0),
-        cubeIndex: face.cubeIndex || "?",
+        cubeIndex: face.cubeIndex ?? "?",
         faceName: face.faceName || "face",
         background: "none",
         polygon: sanitized,
@@ -2166,8 +2127,7 @@ function buildLabSceneFromExportData(exportData) {
   return {
     faces,
     shadowPolygons: [],
-    floorShadowPolygons: Array.isArray(exportData.floorShadowPolygons) ? exportData.floorShadowPolygons : [],
-    cubeShadowPolygons: Array.isArray(exportData.cubeShadowPolygons) ? exportData.cubeShadowPolygons : [],
+    shadows: Array.isArray(exportData.shadows) ? exportData.shadows : [],
     bgFill: "#ffffff",
     width: Number(exportData.width || 1200),
     height: Number(exportData.height || 900),
@@ -2205,6 +2165,16 @@ function buildPaperBackgroundForLab(width, height, paperOptions) {
   }
 }
 
+// Hatching of the drop shadows in the sketch, by the surface they fall on.
+const SHADOW_LOOKS = {
+  floor: { brightness: 0.12, spacing: 0.85 },
+  cube: { brightness: 0.08, spacing: 0.75 },
+};
+
+function shadowSideId(shadow, index) {
+  return `${shadow.target.kind}Shadow:${index}`;
+}
+
 function buildLabStudioState(parsedScene) {
   const sides = [];
   parsedScene.faces.forEach((face, index) => {
@@ -2221,26 +2191,15 @@ function buildLabStudioState(parsedScene) {
     });
   });
 
-  (parsedScene.floorShadowPolygons || []).forEach((_polygon, index) => {
+  (parsedScene.shadows || []).forEach((shadow, index) => {
+    const look = SHADOW_LOOKS[shadow.target.kind];
     sides.push({
-      id: `floorShadow:${index}`,
-      target: "floorShadow",
+      id: shadowSideId(shadow, index),
+      target: "shadow",
       targetIndex: index,
       hatchMode: "cross",
-      hatchSpacing: 0.85,
-      circleSpacing: 0.85,
-      hatchColor: null,
-    });
-  });
-
-  (parsedScene.cubeShadowPolygons || []).forEach((_polygon, index) => {
-    sides.push({
-      id: `cubeShadow:${index}`,
-      target: "cubeShadow",
-      targetIndex: index,
-      hatchMode: "cross",
-      hatchSpacing: 0.75,
-      circleSpacing: 0.75,
+      hatchSpacing: look.spacing,
+      circleSpacing: look.spacing,
       hatchColor: null,
     });
   });
@@ -2383,8 +2342,7 @@ function renderSvgHatch3DPreview(svgNode, parsedScene, labGlobals, labState, onS
     const {
       faces,
       shadowPolygons,
-      floorShadowPolygons = [],
-      cubeShadowPolygons = [],
+      shadows = [],
       width,
       height,
       viewBox,
@@ -2415,44 +2373,23 @@ function renderSvgHatch3DPreview(svgNode, parsedScene, labGlobals, labState, onS
 
     let html = `<defs>${paperBackground.defs}${frameParts.defs}${noiseParts.defs}</defs>${frameParts.background}${frameParts.before}<g id="paperAgedArtwork">${paperBackground.content}`;
 
-    if (floorShadowPolygons.length === 0 && cubeShadowPolygons.length === 0) {
+    if (shadows.length === 0) {
       for (const shadow of shadowPolygons) {
         const pts = shadow.points.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
         html += `<polygon points="${pts}" fill="${shadow.fill}" opacity="${shadow.opacity}" stroke="none" />`;
       }
     }
 
-    for (let index = 0; index < floorShadowPolygons.length; index += 1) {
-      const polygon = floorShadowPolygons[index];
-      const sideId = `floorShadow:${index}`;
-      const side = sideById.get(sideId) || null;
-      const pseudoFace = {
-        brightness: 0.12,
-        shadowStrength: 1,
-        cubeIndex: "floorShadow",
-        faceName: "floor",
-      };
-      const style = buildStudioFaceHatchStyle(pseudoFace, polygon, labGlobals, null, side, brightnessProfile);
-      const { svg: hatchSvg } = buildStudioHatchSvgForFacePolygon(pseudoFace, polygon, style);
-      const pts = polygon.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
-      html += `<g data-face-id="${sideId}"><polygon points="${pts}" fill="none" stroke="none" />${hatchSvg}${selectionOverlay(pts, sideId)}</g>`;
-    }
-
-    for (let index = 0; index < cubeShadowPolygons.length; index += 1) {
-      const polygon = cubeShadowPolygons[index];
-      const sideId = `cubeShadow:${index}`;
-      const side = sideById.get(sideId) || null;
-      const pseudoFace = {
-        brightness: 0.08,
-        shadowStrength: 1,
-        cubeIndex: "cubeShadow",
-        faceName: "cube",
-      };
-      const style = buildStudioFaceHatchStyle(pseudoFace, polygon, labGlobals, null, side, brightnessProfile);
-      const { svg: hatchSvg } = buildStudioHatchSvgForFacePolygon(pseudoFace, polygon, style);
-      const pts = polygon.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
-      html += `<g data-face-id="${sideId}"><polygon points="${pts}" fill="none" stroke="none" />${hatchSvg}${selectionOverlay(pts, sideId)}</g>`;
-    }
+    const drawShadow = (shadow) => {
+      const sideId = shadowSideId(shadow, shadows.indexOf(shadow));
+      const pseudoFace = { brightness: SHADOW_LOOKS[shadow.target.kind].brightness, shadowStrength: 1 };
+      const style = buildStudioFaceHatchStyle(pseudoFace, shadow.polygon, labGlobals, null, sideById.get(sideId) || null, brightnessProfile);
+      style.clipRings = [shadow.polygon, ...shadow.holes];
+      const { svg: hatchSvg } = buildStudioHatchSvgForFacePolygon(pseudoFace, shadow.polygon, style);
+      return `<g data-face-id="${sideId}" data-layer="shadow">${hatchSvg}${selectionOverlay(pointsToSvgString(shadow.polygon), sideId)}</g>`;
+    };
+    html += shadows.filter((shadow) => shadow.target.kind === "floor").map(drawShadow).join("");
+    const cubeShadowsByFace = groupCubeShadowsByFace(shadows);
 
     for (let index = 0; index < faces.length; index += 1) {
       const face = faces[index];
@@ -2461,6 +2398,13 @@ function renderSvgHatch3DPreview(svgNode, parsedScene, labGlobals, labState, onS
       const { svg: hatchSvg } = buildStudioHatchSvgForFacePolygon(face, face.polygon, style);
       const pts = face.polygon.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
       html += `<g data-face-id="${faceId}"><polygon points="${pts}" fill="${cubeFillColor}" stroke="none" />${hatchSvg}${selectionOverlay(pts, faceId)}</g>`;
+
+      // A side can consist of several visible pieces. Its shadows follow the last
+      // one, so that they lie on the side and nearer cubes still cover them.
+      const key = shadowTargetKey(face);
+      if (index + 1 === faces.length || shadowTargetKey(faces[index + 1]) !== key) {
+        html += (cubeShadowsByFace.get(key) || []).map(drawShadow).join("");
+      }
     }
 
     html += `${paperTopOverlay}</g>${noiseParts.content}${frameParts.after}${frameParts.overlay}`;
@@ -2941,10 +2885,10 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
       return Number.isFinite(face?.brightness) ? face.brightness : null;
     }
     if (sideId.startsWith("floorShadow:")) {
-      return 0.12;
+      return SHADOW_LOOKS.floor.brightness;
     }
     if (sideId.startsWith("cubeShadow:")) {
-      return 0.08;
+      return SHADOW_LOOKS.cube.brightness;
     }
     return null;
   }
@@ -3671,7 +3615,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   }
 
   function stripShadowLayersFromSvg(serializedSvg) {
-    const SHADOW_GROUP_IDS = ["dropShadows", "dropShadowsDarkest", "faceShadows", "shadowDebugFill"];
+    const SHADOW_GROUP_IDS = ["dropShadows", "shadowDebugFill"];
     try {
       const parser = new DOMParser();
       const doc = parser.parseFromString(serializedSvg, "image/svg+xml");
@@ -3679,8 +3623,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
         const el = doc.getElementById(id);
         if (el) el.remove();
       }
-      // Also strip any [data-layer="shadow"] or [data-layer="shadowDarkest"] etc.
-      doc.querySelectorAll('[data-layer="shadow"],[data-layer="shadowDarkest"],[data-layer="faceShadow"],[data-layer="floorShadowDebugFill"],[data-layer="cubeShadowDebugFill"]').forEach((el) => el.remove());
+      doc.querySelectorAll('[data-layer="shadow"],[data-layer="faceShadow"],[data-layer="floorShadowDebugFill"],[data-layer="cubeShadowDebugFill"]').forEach((el) => el.remove());
       return new XMLSerializer().serializeToString(doc.documentElement);
     } catch (_error) {
       return serializedSvg;
@@ -4018,94 +3961,6 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   switchToView("sketch");
 }
 
-function quadPoint(worldFace, u, v) {
-  const p0 = worldFace[0].clone().lerp(worldFace[1], u);
-  const p1 = worldFace[3].clone().lerp(worldFace[2], u);
-  return p0.lerp(p1, v);
-}
-
-function buildCanvasLumaSampler(svgWidth, svgHeight) {
-  const sourceCanvas = renderer.domElement;
-  const offscreen = document.createElement("canvas");
-  offscreen.width = sourceCanvas.width;
-  offscreen.height = sourceCanvas.height;
-  const context = offscreen.getContext("2d", { willReadFrequently: true });
-  if (!context) {
-    return null;
-  }
-  context.drawImage(sourceCanvas, 0, 0);
-  const imageData = context.getImageData(0, 0, offscreen.width, offscreen.height).data;
-
-  return (x, y) => {
-    const nx = clamp01(x / Math.max(1, svgWidth));
-    const ny = clamp01(y / Math.max(1, svgHeight));
-    const px = Math.min(offscreen.width - 1, Math.max(0, Math.floor(nx * (offscreen.width - 1))));
-    const py = Math.min(offscreen.height - 1, Math.max(0, Math.floor(ny * (offscreen.height - 1))));
-    const idx = (py * offscreen.width + px) * 4;
-    const r = imageData[idx] / 255;
-    const g = imageData[idx + 1] / 255;
-    const b = imageData[idx + 2] / 255;
-    return clamp01(0.2126 * r + 0.7152 * g + 0.0722 * b);
-  };
-}
-
-function buildFaceShadowCells(worldFace, mesh, meshes, width, height, lumaSampler, baseTone) {
-  if (!lumaSampler) {
-    return [];
-  }
-
-  const cells = [];
-  const faceScreenArea = polygonArea(worldFace.map((point) => projectWorldToSvg(point, width, height)));
-  const grid = Math.max(4, Math.min(11, Math.round(Math.sqrt(Math.max(1, faceScreenArea)) / 11)));
-  const minCellArea = Math.max(0.2, faceScreenArea / Math.max(1, grid * grid) * 0.06);
-
-  for (let y = 0; y < grid; y += 1) {
-    for (let x = 0; x < grid; x += 1) {
-      const u0 = x / grid;
-      const v0 = y / grid;
-      const u1 = (x + 1) / grid;
-      const v1 = (y + 1) / grid;
-      const uc = (u0 + u1) * 0.5;
-      const vc = (v0 + v1) * 0.5;
-
-      const center = quadPoint(worldFace, uc, vc);
-      const pA = quadPoint(worldFace, Math.min(0.98, uc + 0.18 / grid), vc);
-      const pB = quadPoint(worldFace, uc, Math.min(0.98, vc + 0.18 / grid));
-
-      const centerScreen = projectWorldToSvg(center, width, height);
-      const pAScreen = projectWorldToSvg(pA, width, height);
-      const pBScreen = projectWorldToSvg(pB, width, height);
-      const sampledLuma = (
-        lumaSampler(centerScreen.x, centerScreen.y)
-        + lumaSampler(pAScreen.x, pAScreen.y)
-        + lumaSampler(pBScreen.x, pBScreen.y)
-      ) / 3;
-      const shadowDelta = baseTone - sampledLuma;
-      if (shadowDelta < 0.035) {
-        continue;
-      }
-      const darkness = clamp01(shadowDelta / 0.44);
-
-      const c00 = quadPoint(worldFace, u0, v0);
-      const c10 = quadPoint(worldFace, u1, v0);
-      const c11 = quadPoint(worldFace, u1, v1);
-      const c01 = quadPoint(worldFace, u0, v1);
-
-      const screenPolygon = [c00, c10, c11, c01].map((point) => projectWorldToSvg(point, width, height));
-      if (polygonArea(screenPolygon) < minCellArea) {
-        continue;
-      }
-
-      cells.push({
-        points: screenPolygon.map((p) => ({ x: p.x, y: p.y })),
-        darkness,
-      });
-    }
-  }
-
-  return cells;
-}
-
 function getPolygonClipping() {
   return window.polygonClipping || null;
 }
@@ -4168,326 +4023,17 @@ function safePolygonOp(polygonClipping, operation, ...args) {
   }
 }
 
-function simplifyPolylineRdp(points, epsilon) {
-  if (!Array.isArray(points) || points.length <= 2) {
-    return points ? points.slice() : [];
-  }
-  const start = points[0];
-  const end = points[points.length - 1];
-  let maxDistance = -1;
-  let index = -1;
-
-  const dx = end.x - start.x;
-  const dy = end.y - start.y;
-  const denom = Math.max(1e-8, Math.sqrt(dx * dx + dy * dy));
-
-  for (let i = 1; i < points.length - 1; i += 1) {
-    const point = points[i];
-    const distance = Math.abs(dy * point.x - dx * point.y + end.x * start.y - end.y * start.x) / denom;
-    if (distance > maxDistance) {
-      maxDistance = distance;
-      index = i;
-    }
-  }
-
-  if (maxDistance <= epsilon || index < 0) {
-    return [start, end];
-  }
-
-  const left = simplifyPolylineRdp(points.slice(0, index + 1), epsilon);
-  const right = simplifyPolylineRdp(points.slice(index), epsilon);
-  return left.slice(0, -1).concat(right);
-}
-
-function simplifyClosedScreenPolygon(points, epsilon = 2.2) {
-  if (!Array.isArray(points) || points.length < 4) {
-    return points;
-  }
-  const open = points.concat([points[0]]);
-  const simplified = simplifyPolylineRdp(open, epsilon).slice(0, -1);
-  return sanitizeScreenPolygon(simplified) || points;
-}
-
-function buildFaceVisibleUnion(clippedFaces) {
-  const polygonClipping = getPolygonClipping();
-  if (!polygonClipping) {
-    return null;
-  }
-  let faceUnion = null;
-  for (const face of clippedFaces) {
-    for (const polygon of face.clippedScreenPolygons || []) {
-      const poly = screenPointsToPcPolygon(polygon);
-      if (!poly) {
-        continue;
-      }
-      faceUnion = faceUnion ? (safePolygonOp(polygonClipping, "union", faceUnion, poly) || faceUnion) : poly;
-    }
-  }
-  return faceUnion;
-}
-
-function withTemporaryShadowRenderState(includeShadows, callback) {
-  const previousShadowMapEnabled = renderer.shadowMap.enabled;
-  const previousKeyCastShadow = keyLight.castShadow;
-  const meshStates = [];
-
-  for (const object of sceneObjects) {
-    const mesh = object?.mesh;
-    if (!mesh || !mesh.isMesh) {
-      continue;
-    }
-    meshStates.push({
-      mesh,
-      castShadow: mesh.castShadow,
-      receiveShadow: mesh.receiveShadow,
-    });
-    if (!includeShadows) {
-      mesh.castShadow = false;
-      mesh.receiveShadow = false;
-    }
-  }
-
-  renderer.shadowMap.enabled = includeShadows;
-  keyLight.castShadow = includeShadows;
-
-  try {
-    renderer.render(scene, camera);
-    return callback();
-  } finally {
-    renderer.shadowMap.enabled = previousShadowMapEnabled;
-    keyLight.castShadow = previousKeyCastShadow;
-    for (const state of meshStates) {
-      state.mesh.castShadow = state.castShadow;
-      state.mesh.receiveShadow = state.receiveShadow;
-    }
-    renderer.render(scene, camera);
-  }
-}
-
-function captureRendererPassImageData(sampleWidth, sampleHeight, includeShadows) {
-  return withTemporaryShadowRenderState(includeShadows, () => {
-    const canvas = document.createElement("canvas");
-    canvas.width = sampleWidth;
-    canvas.height = sampleHeight;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    if (!context) {
-      return null;
-    }
-    context.drawImage(renderer.domElement, 0, 0, sampleWidth, sampleHeight);
-    return context.getImageData(0, 0, sampleWidth, sampleHeight).data;
-  });
-}
-
-function closeBinaryMask(mask, width, height) {
-  const dilated = new Uint8Array(mask.length);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      let on = 0;
-      for (let oy = -1; oy <= 1 && !on; oy += 1) {
-        for (let ox = -1; ox <= 1; ox += 1) {
-          const nx = x + ox;
-          const ny = y + oy;
-          if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
-            continue;
-          }
-          if (mask[ny * width + nx]) {
-            on = 1;
-            break;
-          }
-        }
-      }
-      dilated[y * width + x] = on;
-    }
-  }
-
-  const eroded = new Uint8Array(mask.length);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      let on = 1;
-      for (let oy = -1; oy <= 1 && on; oy += 1) {
-        for (let ox = -1; ox <= 1; ox += 1) {
-          const nx = x + ox;
-          const ny = y + oy;
-          if (nx < 0 || ny < 0 || nx >= width || ny >= height || !dilated[ny * width + nx]) {
-            on = 0;
-            break;
-          }
-        }
-      }
-      eroded[y * width + x] = on;
-    }
-  }
-  return eroded;
-}
-
-function filterBinaryMaskComponents(mask, width, height, minPixels) {
-  const filtered = new Uint8Array(mask);
-  const visited = new Uint8Array(mask.length);
-  const queueX = [];
-  const queueY = [];
-
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const startIndex = y * width + x;
-      if (!filtered[startIndex] || visited[startIndex]) {
-        continue;
-      }
-      let count = 0;
-      const component = [];
-      queueX.length = 0;
-      queueY.length = 0;
-      queueX.push(x);
-      queueY.push(y);
-      visited[startIndex] = 1;
-      while (queueX.length > 0) {
-        const cx = queueX.pop();
-        const cy = queueY.pop();
-        const idx = cy * width + cx;
-        component.push(idx);
-        count += 1;
-        for (let oy = -1; oy <= 1; oy += 1) {
-          for (let ox = -1; ox <= 1; ox += 1) {
-            if (ox === 0 && oy === 0) continue;
-            const nx = cx + ox;
-            const ny = cy + oy;
-            if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
-              continue;
-            }
-            const nidx = ny * width + nx;
-            if (!filtered[nidx] || visited[nidx]) {
-              continue;
-            }
-            visited[nidx] = 1;
-            queueX.push(nx);
-            queueY.push(ny);
-          }
-        }
-      }
-      if (count < minPixels) {
-        for (const idx of component) {
-          filtered[idx] = 0;
-        }
-      }
-    }
-  }
-  return filtered;
-}
-
-function buildShadowMaskPcPolygon(mask, width, height, exportWidth, exportHeight) {
-  const polygonClipping = getPolygonClipping();
-  if (!polygonClipping) {
-    return null;
-  }
-  const cellWidth = exportWidth / width;
-  const cellHeight = exportHeight / height;
-  const rectangles = [];
-
-  for (let y = 0; y < height; y += 1) {
-    let x = 0;
-    while (x < width) {
-      const index = y * width + x;
-      if (!mask[index]) {
-        x += 1;
-        continue;
-      }
-      let end = x + 1;
-      while (end < width && mask[y * width + end]) {
-        end += 1;
-      }
-      rectangles.push([[
-        [x * cellWidth, y * cellHeight],
-        [end * cellWidth, y * cellHeight],
-        [end * cellWidth, (y + 1) * cellHeight],
-        [x * cellWidth, (y + 1) * cellHeight],
-      ]]);
-      x = end;
-    }
-  }
-
-  if (rectangles.length === 0) {
-    return null;
-  }
-
-  let unioned = null;
-  const chunkSize = 120;
-  for (let i = 0; i < rectangles.length; i += chunkSize) {
-    const chunk = rectangles.slice(i, i + chunkSize);
-    const chunkUnion = chunk.length === 1
-      ? chunk[0]
-      : safePolygonOp(polygonClipping, "union", ...chunk);
-    if (!chunkUnion) {
-      continue;
-    }
-    unioned = unioned ? (safePolygonOp(polygonClipping, "union", unioned, chunkUnion) || unioned) : chunkUnion;
-  }
-  return unioned;
-}
-
-function buildExperimentalRasterShadowExtraction(width, height, clippedFaces) {
-  const polygonClipping = getPolygonClipping();
-  if (!polygonClipping) {
-    return null;
-  }
-
-  const sampleScale = Math.min(1, 360 / Math.max(width, height));
-  const sampleWidth = Math.max(120, Math.round(width * sampleScale));
-  const sampleHeight = Math.max(90, Math.round(height * sampleScale));
-  const noShadowImage = captureRendererPassImageData(sampleWidth, sampleHeight, false);
-  const withShadowImage = captureRendererPassImageData(sampleWidth, sampleHeight, true);
-  if (!noShadowImage || !withShadowImage) {
-    return null;
-  }
-
-  const mask = new Uint8Array(sampleWidth * sampleHeight);
-  for (let i = 0; i < mask.length; i += 1) {
-    const offset = i * 4;
-    const noShadowLuma = (0.2126 * noShadowImage[offset] + 0.7152 * noShadowImage[offset + 1] + 0.0722 * noShadowImage[offset + 2]) / 255;
-    const withShadowLuma = (0.2126 * withShadowImage[offset] + 0.7152 * withShadowImage[offset + 1] + 0.0722 * withShadowImage[offset + 2]) / 255;
-    const delta = noShadowLuma - withShadowLuma;
-    mask[i] = delta > shadowExportSettings.deltaThreshold ? 1 : 0;
-  }
-
-  const closedMask = closeBinaryMask(mask, sampleWidth, sampleHeight);
-  const filteredMask = filterBinaryMaskComponents(
-    closedMask,
-    sampleWidth,
-    sampleHeight,
-    Math.max(8, Math.round(sampleWidth * sampleHeight * shadowExportSettings.minComponentRatio)),
-  );
-  const shadowMaskPoly = buildShadowMaskPcPolygon(filteredMask, sampleWidth, sampleHeight, width, height);
-  if (!shadowMaskPoly) {
-    return null;
-  }
-
-  const faceUnion = buildFaceVisibleUnion(clippedFaces);
-  const cubeShadowPart = faceUnion ? safePolygonOp(polygonClipping, "intersection", shadowMaskPoly, faceUnion) : null;
-  const floorShadowPart = faceUnion ? (safePolygonOp(polygonClipping, "difference", shadowMaskPoly, faceUnion) || shadowMaskPoly) : shadowMaskPoly;
-
-  return {
-    floorPolygons: multiPolygonToScreenPolygons(floorShadowPart)
-      .map((polygon) => simplifyClosedScreenPolygon(polygon, shadowExportSettings.simplifyFloor))
-      .filter((polygon) => polygon.length >= 3),
-    cubePolygons: multiPolygonToScreenPolygons(cubeShadowPart)
-      .map((polygon) => simplifyClosedScreenPolygon(polygon, shadowExportSettings.simplifyCube))
-      .filter((polygon) => polygon.length >= 3),
-    sampleWidth,
-    sampleHeight,
-  };
-}
-
-function buildShadowDebugFillLayer(floorPolygons, cubePolygons) {
+function buildShadowDebugFillLayer(shadows) {
   if (!shadowExportSettings.debugFillOverlay) {
     return "";
   }
-  const floorFill = (floorPolygons || [])
-    .filter((polygon) => polygon.length >= 3)
-    .map((polygon) => `<polygon points="${pointsToSvgString(polygon)}" fill="${shadowExportSettings.debugFloorFill}" fill-opacity="${shadowExportSettings.debugFillOpacity}" stroke="none" data-layer="floorShadowDebugFill" />`)
-    .join("\n");
-  const cubeFill = (cubePolygons || [])
-    .filter((polygon) => polygon.length >= 3)
-    .map((polygon) => `<polygon points="${pointsToSvgString(polygon)}" fill="${shadowExportSettings.debugCubeFill}" fill-opacity="${shadowExportSettings.debugFillOpacity}" stroke="none" data-layer="cubeShadowDebugFill" />`)
-    .join("\n");
-  return `<g id="shadowDebugFill">${floorFill}\n${cubeFill}</g>`;
+  const { debugFloorFill, debugCubeFill, debugFillOpacity } = shadowExportSettings;
+  const fills = shadows.map((shadow) => {
+    const outline = [shadow.polygon, ...shadow.holes].map((ring) => `M${pointsToSvgString(ring)}Z`).join("");
+    const isFloor = shadow.target.kind === "floor";
+    return `<path d="${outline}" fill="${isFloor ? debugFloorFill : debugCubeFill}" fill-opacity="${debugFillOpacity}" fill-rule="evenodd" stroke="none" data-layer="${isFloor ? "floor" : "cube"}ShadowDebugFill" />`;
+  });
+  return `<g id="shadowDebugFill">${fills.join("\n")}</g>`;
 }
 
 function clipFacesByScreenOcclusion(faces) {
@@ -4542,194 +4088,218 @@ function clipFacesByScreenOcclusion(faces) {
   return clippedFaces;
 }
 
-function clipShadowsByFaceOcclusion(shadows, clippedFaces) {
-  const polygonClipping = getPolygonClipping();
-  if (!polygonClipping || shadows.length === 0) {
-    return shadows
-      .map((shadow) => {
-        const polygon = sanitizeScreenPolygon(shadow.screenPoints);
-        return polygon ? { ...shadow, clippedScreenPolygons: [polygon] } : null;
-      })
-      .filter(Boolean);
-  }
+// --- Drop shadows from the scene light ---
+//
+// A drop shadow is the part of a receiving surface (the floor or one side of a
+// cube) that other cubes hide from the key light. It is computed exactly:
+// every casting cube is projected along the light onto the plane of the
+// receiver. A cube is convex, so its shadow is the convex hull of the projected
+// corners. The rest is polygon clipping, first in the 2D coordinates of the
+// receiver's plane, then on the drawing.
 
-  let faceOcclusion = null;
-  for (const face of clippedFaces) {
-    for (const polygon of face.clippedScreenPolygons || []) {
-      const poly = screenPointsToPcPolygon(polygon);
-      if (!poly) {
-        continue;
+// Heights above a receiver plane below this count as contact, in world units.
+const SHADOW_CONTACT_EPSILON = 1e-3;
+// Surfaces that the light only grazes (sine of the angle) count as shaded.
+const SHADOW_GRAZING_LIMIT = 1e-3;
+const SHADOW_MIN_AREA_PX = 4;
+
+function keyLightDirection() {
+  // The key light is directional: all its rays run parallel to this vector.
+  const lightPosition = keyLight.getWorldPosition(new THREE.Vector3());
+  return keyLight.target.getWorldPosition(new THREE.Vector3()).sub(lightPosition).normalize();
+}
+
+// Convex hull of 2D points (monotone chain).
+function convexHull2D(points) {
+  const sorted = points.slice().sort((a, b) => (a.x === b.x ? a.y - b.y : a.x - b.x));
+  const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const halfHull = (ordered) => {
+    const half = [];
+    for (const point of ordered) {
+      while (half.length >= 2 && cross(half[half.length - 2], half[half.length - 1], point) <= 0) {
+        half.pop();
       }
-      faceOcclusion = faceOcclusion ? (safePolygonOp(polygonClipping, "union", faceOcclusion, poly) || faceOcclusion) : poly;
+      half.push(point);
     }
-  }
-
-  const clippedShadows = [];
-  for (const shadow of shadows) {
-    const shadowPoly = screenPointsToPcPolygon(shadow.screenPoints);
-    if (!shadowPoly) {
-      continue;
-    }
-    const visiblePart = faceOcclusion ? (safePolygonOp(polygonClipping, "difference", shadowPoly, faceOcclusion) || shadowPoly) : shadowPoly;
-    const clippedScreenPolygons = multiPolygonToScreenPolygons(visiblePart);
-    if (clippedScreenPolygons.length === 0) {
-      continue;
-    }
-    clippedShadows.push({
-      ...shadow,
-      clippedScreenPolygons,
-    });
-  }
-
-  const minimumExpected = Math.max(8, Math.floor(shadows.length * 0.45));
-  if (clippedShadows.length < minimumExpected) {
-    return shadows.map((shadow) => ({ ...shadow, clippedScreenPolygons: [shadow.screenPoints] }));
-  }
-
-  return clippedShadows;
+    half.pop();
+    return half;
+  };
+  return halfHull(sorted).concat(halfHull(sorted.reverse()));
 }
 
-function clipFaceShadowCells(face) {
-  const polygonClipping = getPolygonClipping();
-  const cells = face.shadowCells || [];
-  const visiblePolygons = face.clippedScreenPolygons || [];
-  if (cells.length === 0 || visiblePolygons.length === 0) {
-    return [];
-  }
-  if (!polygonClipping) {
-    return cells;
-  }
-
-  let visibleUnion = null;
-  for (const polygon of visiblePolygons) {
-    const poly = screenPointsToPcPolygon(polygon);
-    if (!poly) {
-      continue;
-    }
-    visibleUnion = visibleUnion ? (safePolygonOp(polygonClipping, "union", visibleUnion, poly) || visibleUnion) : poly;
-  }
-  if (!visibleUnion) {
-    return [];
-  }
-
-  const clipped = [];
-  for (const cell of cells) {
-    const cellPoly = screenPointsToPcPolygon(cell.points);
-    if (!cellPoly) {
-      continue;
-    }
-    const intersection = safePolygonOp(polygonClipping, "intersection", cellPoly, visibleUnion);
-    if (!intersection) {
-      clipped.push(cell);
-      continue;
-    }
-    const polys = multiPolygonToScreenPolygons(intersection);
-    for (const polygon of polys) {
-      clipped.push({ points: polygon, darkness: cell.darkness });
-    }
-  }
-  return clipped;
+// A receiver is a flat convex surface with its own 2D coordinate system.
+function buildShadowReceiver(target, worldPoints, normal) {
+  const origin = worldPoints[0];
+  const axisU = worldPoints[1].clone().sub(origin).normalize();
+  const axisV = normal.clone().cross(axisU);
+  const toPlane = (point) => {
+    const offset = point.clone().sub(origin);
+    return { x: offset.dot(axisU), y: offset.dot(axisV) };
+  };
+  return {
+    target,
+    normal,
+    heightOf: (point) => point.clone().sub(origin).dot(normal),
+    toPlane,
+    toWorld: ([u, v]) => origin.clone().addScaledVector(axisU, u).addScaledVector(axisV, v),
+    outline: worldPoints.map(toPlane),
+  };
 }
 
-function convexHullXZ(points) {
-  if (points.length <= 3) {
-    return points.slice();
-  }
-
-  const sorted = points
-    .slice()
-    .sort((a, b) => (a.x === b.x ? a.z - b.z : a.x - b.x));
-
-  const cross = (o, a, b) => (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x);
-  const lower = [];
-  for (const point of sorted) {
-    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], point) <= 0) {
-      lower.pop();
-    }
-    lower.push(point);
-  }
-
-  const upper = [];
-  for (let i = sorted.length - 1; i >= 0; i -= 1) {
-    const point = sorted[i];
-    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], point) <= 0) {
-      upper.pop();
-    }
-    upper.push(point);
-  }
-
-  lower.pop();
-  upper.pop();
-  return lower.concat(upper);
+function buildFloorShadowReceiver() {
+  const { x, z } = FLOOR_HALF_SIZE;
+  const corners = [[-x, -z], [-x, z], [x, z], [x, -z]].map(([cornerX, cornerZ]) => new THREE.Vector3(cornerX, SHADOW_PLANE_Y, cornerZ));
+  return buildShadowReceiver({ kind: "floor" }, corners, new THREE.Vector3(0, 1, 0));
 }
 
-function expandHullXZ(points, scale = 1.05, minOffset = 0.06) {
-  if (!Array.isArray(points) || points.length < 3) {
-    return points;
-  }
-  let cx = 0;
-  let cz = 0;
-  for (const p of points) {
-    cx += p.x;
-    cz += p.z;
-  }
-  cx /= points.length;
-  cz /= points.length;
+function buildFaceShadowReceiver(face) {
+  const [a, b, c, d] = face.worldPoints.map((point) => new THREE.Vector3(point.x, point.y, point.z));
+  const normal = b.clone().sub(a).cross(d.clone().sub(a)).normalize();
+  return buildShadowReceiver({ kind: "cube", cubeIndex: face.cubeIndex, faceName: face.faceName }, [a, b, c, d], normal);
+}
 
-  return points.map((p) => {
-    const dx = p.x - cx;
-    const dz = p.z - cz;
-    const len = Math.hypot(dx, dz);
-    if (len < 0.0001) {
-      return { ...p };
+// Shadow of one cube on the receiver's infinite plane, or null if the cube does
+// not rise above that plane. Only the part of the cube on the lit side casts a
+// shadow, so edges that pass through the plane are cut there.
+function projectCubeShadow(vertices, receiver, lightDirection) {
+  const heights = vertices.map((vertex) => receiver.heightOf(vertex));
+  if (Math.max(...heights) < SHADOW_CONTACT_EPSILON) {
+    return null;
+  }
+
+  const descent = -lightDirection.dot(receiver.normal);
+  const points = [];
+  vertices.forEach((vertex, index) => {
+    if (heights[index] >= 0) {
+      points.push(vertex.clone().addScaledVector(lightDirection, heights[index] / descent));
     }
-    const targetLen = len * scale + minOffset;
-    const factor = targetLen / len;
-    return {
-      x: cx + dx * factor,
-      z: cz + dz * factor,
-    };
   });
-}
-
-function buildShadowSamplePoints(vertices) {
-  const samples = vertices.slice();
-
-  // Include edge midpoints to better capture cast-shadow silhouette corners.
   for (const [a, b] of CUBE_EDGE_PAIRS) {
-    const mid = vertices[a].clone().add(vertices[b]).multiplyScalar(0.5);
-    samples.push(mid);
+    if ((heights[a] < 0) !== (heights[b] < 0)) {
+      points.push(vertices[a].clone().lerp(vertices[b], heights[a] / (heights[a] - heights[b])));
+    }
   }
 
-  // Include face centers to stabilize hull when cubes are strongly tilted.
-  for (const faceDef of CUBE_FACE_DEFS) {
-    const center = faceDef.indices
-      .map((index) => vertices[index])
-      .reduce((acc, p) => acc.add(p.clone()), new THREE.Vector3())
-      .multiplyScalar(0.25);
-    samples.push(center);
-  }
-
-  const cubeCenter = averagePoint(vertices);
-  samples.push(cubeCenter);
-  return samples;
+  const hull = convexHull2D(points.map(receiver.toPlane));
+  return hull.length >= 3 ? hull : null;
 }
 
-function buildCubeShadowStrengthMap(faces) {
-  const map = new Map();
-  for (const face of faces) {
-    const current = map.get(face.cubeIndex) || {
-      minBrightness: 1,
-      maxShadowStrength: 0,
-    };
-    current.minBrightness = Math.min(current.minBrightness, clamp01(face.brightness));
-    current.maxShadowStrength = Math.max(current.maxShadowStrength, clamp01(face.shadowStrength || 0));
-    map.set(face.cubeIndex, current);
+// polygon-clipping throws on corners that almost coincide, which touching cubes
+// produce often. Snapping the corners to a grid resolves that; a coarser grid is
+// tried only if a finer one fails.
+const CLIP_GRID_SIZES = [1e-6, 1e-5, 1e-4, 1e-3, 1e-2];
+
+function clipPolygons(operation, ...multiPolygons) {
+  let lastError = null;
+  for (const grid of CLIP_GRID_SIZES) {
+    const snapped = multiPolygons.map((multiPolygon) => multiPolygon.map((polygon) => polygon.map((ring) => (
+      ring.map(([x, y]) => [Math.round(x / grid) * grid, Math.round(y / grid) * grid])
+    ))));
+    try {
+      return getPolygonClipping()[operation](...snapped);
+    } catch (error) {
+      lastError = error;
+    }
   }
-  return map;
+  throw new Error(`Drop shadow ${operation} failed: ${lastError.message}`);
+}
+
+function pointsToPcPolygon(points) {
+  return [[points.map((point) => [point.x, point.y])]];
+}
+
+// All shadows on one receiver, merged and clipped to its outline, in plane
+// coordinates. Merging keeps overlapping shadows from being hatched twice.
+function buildReceiverShadow(receiver, cubes, lightDirection) {
+  if (-lightDirection.dot(receiver.normal) < SHADOW_GRAZING_LIMIT) {
+    return [];
+  }
+  const hulls = [];
+  for (const cube of cubes) {
+    // A cube is convex and never casts a shadow on its own lit sides.
+    if (cube.cubeIndex === receiver.target.cubeIndex) {
+      continue;
+    }
+    const hull = projectCubeShadow(cube.vertices, receiver, lightDirection);
+    if (hull) {
+      hulls.push(pointsToPcPolygon(hull));
+    }
+  }
+  if (hulls.length === 0) {
+    return [];
+  }
+  return clipPolygons("intersection", pointsToPcPolygon(receiver.outline), clipPolygons("union", ...hulls));
+}
+
+// Drops slivers and returns plain areas: { target, polygon, holes }.
+function multiPolygonToShadowAreas(multiPolygon, target) {
+  const areas = [];
+  for (const [outer, ...inner] of multiPolygon) {
+    const polygon = sanitizeScreenPolygon(pcRingToScreenPoints(outer));
+    if (!polygon || polygonArea(polygon) < SHADOW_MIN_AREA_PX) {
+      continue;
+    }
+    const holes = inner.map((ring) => sanitizeScreenPolygon(pcRingToScreenPoints(ring))).filter(Boolean);
+    areas.push({ target, polygon, holes });
+  }
+  return areas;
+}
+
+// Visible drop shadows of the current scene in drawing coordinates. `faces` are
+// the visible cube sides from clipFacesByScreenOcclusion.
+function buildSceneShadows(width, height, faces) {
+  if (!getPolygonClipping()) {
+    throw new Error("Drop shadows need polygon-clipping.umd.min.js, which is not loaded.");
+  }
+  const lightDirection = keyLightDirection();
+  const cubes = cubeObjects.map((cube, cubeIndex) => ({ cubeIndex, vertices: cubeWorldVertices(cube) }));
+  // Straight lines stay straight in the camera projection, so corners suffice.
+  const toDrawing = (receiver, multiPolygon) => multiPolygon.map((polygon) => polygon.map((ring) => ring.map((point) => {
+    const { x, y } = projectWorldToSvg(receiver.toWorld(point), width, height);
+    return [x, y];
+  })));
+
+  const shadows = [];
+  const floor = buildFloorShadowReceiver();
+  const floorShadow = buildReceiverShadow(floor, cubes, lightDirection);
+  if (floorShadow.length > 0) {
+    const silhouettes = cubes.map(({ vertices }) => pointsToPcPolygon(convexHull2D(vertices.map((vertex) => projectWorldToSvg(vertex, width, height)))));
+    const visible = clipPolygons("difference", toDrawing(floor, floorShadow), ...silhouettes);
+    shadows.push(...multiPolygonToShadowAreas(visible, floor.target));
+  }
+
+  for (const face of faces) {
+    const receiver = buildFaceShadowReceiver(face);
+    const faceShadow = buildReceiverShadow(receiver, cubes, lightDirection);
+    if (faceShadow.length === 0) {
+      continue;
+    }
+    const drawnShadow = toDrawing(receiver, faceShadow);
+    for (const polygon of face.clippedScreenPolygons) {
+      const visible = clipPolygons("intersection", drawnShadow, pointsToPcPolygon(polygon));
+      shadows.push(...multiPolygonToShadowAreas(visible, receiver.target));
+    }
+  }
+  return shadows;
+}
+
+function shadowTargetKey(target) {
+  return `${target.cubeIndex}:${target.faceName}`;
+}
+
+function groupCubeShadowsByFace(shadows) {
+  const byFace = new Map();
+  for (const shadow of shadows) {
+    if (shadow.target.kind === "cube") {
+      const key = shadowTargetKey(shadow.target);
+      byFace.set(key, [...(byFace.get(key) || []), shadow]);
+    }
+  }
+  return byFace;
 }
 
 const DROP_SHADOW_HATCH_STYLE = 0.9;
+const CUBE_SHADOW_DARKNESS = 0.95;
 const DROP_SHADOW_HATCH_PRESET = {
   brightness: 0.95,
   hatchWidth: 1.25,
@@ -4743,7 +4313,8 @@ const DROP_SHADOW_HATCH_PRESET = {
   circleJitter: 0.68,
 };
 
-function buildShadowHatchStyleForPolygon(polygon, darkness = 0, densityScale = 1) {
+function buildShadowHatchStyle(shadow, darkness = 0, densityScale = 1) {
+  const { polygon } = shadow;
   const dirs = hatchPrincipalDirections(polygon);
   const hatchDir = hatchNormalize(dirs?.principal || { x: 1, y: 0 });
   const sweepDir = hatchNormalize(dirs?.perpendicular || { x: 0, y: 1 });
@@ -4760,6 +4331,7 @@ function buildShadowHatchStyleForPolygon(polygon, darkness = 0, densityScale = 1
     hatchDir,
     sweepDir,
     style: {
+      clipRings: [polygon, ...shadow.holes],
       spacing,
       edgeInset: Math.min(0.5, shortSide * 0.12),
       stroke: "#141414",
@@ -4775,44 +4347,17 @@ function buildShadowHatchStyleForPolygon(polygon, darkness = 0, densityScale = 1
   };
 }
 
-function buildDropShadowHatchedPolygonSvg(shadow, polygon, hatchStyle = DROP_SHADOW_HATCH_STYLE) {
-  if (!Array.isArray(polygon) || polygon.length < 3) {
-    return "";
-  }
-  const styleAmount = clamp01(hatchStyle);
-  const { hatchDir, sweepDir, style: hatchStyleConfig } = buildShadowHatchStyleForPolygon(polygon, styleAmount, 1.1);
-
-  const single = buildStudioPolygonHatchStrokeSvg(
-    polygon,
-    hatchStyleConfig,
-    hatchDir,
-    sweepDir,
-    1,
-  );
-
-  return `<g data-layer="shadow" data-cube="${shadow.cubeIndex}" data-hatch-style="${styleAmount.toFixed(2)}">${single.svg}</g>`;
+function buildFloorShadowSvg(shadow) {
+  const { hatchDir, sweepDir, style } = buildShadowHatchStyle(shadow, DROP_SHADOW_HATCH_STYLE, 1.1);
+  const { svg } = buildStudioPolygonHatchStrokeSvg(shadow.polygon, style, hatchDir, sweepDir, 1);
+  return `<g data-layer="shadow">${svg}</g>`;
 }
 
-function buildDarkestShadowHatchedPolygonSvg(shadow, polygon, darkness, cubeStats) {
-  if (!Array.isArray(polygon) || polygon.length < 3) {
-    return "";
-  }
-  const { hatchDir, sweepDir, style: config } = buildShadowHatchStyleForPolygon(polygon, darkness, 0.85);
-
-  const single = buildStudioPolygonHatchStrokeSvg(polygon, config, hatchDir, sweepDir, 1);
-  return `<g data-layer="shadowDarkest" data-cube="${shadow.cubeIndex}" data-darkest-brightness="${cubeStats.minBrightness.toFixed(4)}" data-shadow-strength="${cubeStats.maxShadowStrength.toFixed(4)}">${single.svg}</g>`;
-}
-
-function buildFaceShadowCellHatchedSvg(face, cell) {
-  const polygon = cell?.points;
-  if (!Array.isArray(polygon) || polygon.length < 3) {
-    return "";
-  }
-  const darkness = clamp01(cell.darkness || 0);
-  const { hatchDir, sweepDir, style: config } = buildShadowHatchStyleForPolygon(polygon, darkness, 0.75);
-
-  const single = buildStudioPolygonHatchStrokeSvg(polygon, config, hatchDir, sweepDir, 1);
-  return `<g data-layer="faceShadow" data-cube="${face.cubeIndex}" data-face="${face.faceName}" data-shadow="${darkness.toFixed(4)}">${single.svg}</g>`;
+function buildCubeShadowSvg(shadow) {
+  const { cubeIndex, faceName } = shadow.target;
+  const { hatchDir, sweepDir, style } = buildShadowHatchStyle(shadow, CUBE_SHADOW_DARKNESS, 0.75);
+  const { svg } = buildStudioPolygonHatchStrokeSvg(shadow.polygon, style, hatchDir, sweepDir, 1);
+  return `<g data-layer="faceShadow" data-cube="${cubeIndex}" data-face="${faceName}">${svg}</g>`;
 }
 
 function cubeWorldVertices(cube) {
@@ -4825,7 +4370,6 @@ function cubeWorldVertices(cube) {
 function buildVisibleFaceData(width, height) {
   const meshes = cubeObjects.map((cube) => cube.mesh);
   const faces = [];
-  const lumaSampler = buildCanvasLumaSampler(width, height);
 
   for (let cubeIndex = 0; cubeIndex < cubeObjects.length; cubeIndex += 1) {
     const cube = cubeObjects[cubeIndex];
@@ -4857,8 +4401,6 @@ function buildVisibleFaceData(width, height) {
       };
       const brightness = computeFaceBrightness(worldNormal, faceCenter, lightVisibilities);
       const shadowStrength = clamp01(1 - (lightVisibilities.key * 0.82 + lightVisibilities.fill * 0.12 + lightVisibilities.rim * 0.06));
-      const baseTone = clamp01(0.3 + brightness * 0.68);
-      const shadowCells = buildFaceShadowCells(worldFace, cube.mesh, meshes, width, height, lumaSampler, baseTone);
 
       faces.push({
         cubeIndex,
@@ -4866,7 +4408,6 @@ function buildVisibleFaceData(width, height) {
         brightness,
         shadowStrength,
         lightVisibilities,
-        shadowCells,
         worldPoints: worldFace.map((point) => ({ x: point.x, y: point.y, z: point.z })),
         screenPoints: facePolygon,
         depth: faceCenter.distanceToSquared(camera.position),
@@ -4876,52 +4417,6 @@ function buildVisibleFaceData(width, height) {
 
   faces.sort((a, b) => b.depth - a.depth);
   return faces;
-}
-
-function buildShadowData(width, height) {
-  const targetPos = new THREE.Vector3();
-  keyLight.target.getWorldPosition(targetPos);
-  const lightDirection = targetPos.sub(keyLight.position).normalize();
-  if (Math.abs(lightDirection.y) < 0.0001) {
-    return [];
-  }
-
-  const shadows = [];
-
-  for (let cubeIndex = 0; cubeIndex < cubeObjects.length; cubeIndex += 1) {
-    const cube = cubeObjects[cubeIndex];
-    const vertices = cubeWorldVertices(cube);
-    const shadowSamples = buildShadowSamplePoints(vertices);
-    const groundPoints = [];
-
-    for (const sample of shadowSamples) {
-      const t = (SHADOW_PLANE_Y - sample.y) / lightDirection.y;
-      const hit = sample.clone().addScaledVector(lightDirection, t);
-      groundPoints.push({ x: hit.x, z: hit.z });
-    }
-
-    if (groundPoints.length < 3) {
-      continue;
-    }
-
-    const hull = expandHullXZ(convexHullXZ(groundPoints));
-    const worldHull = hull.map((point) => new THREE.Vector3(point.x, SHADOW_PLANE_Y + 0.002, point.z));
-    const screenHull = worldHull.map((point) => projectWorldToSvg(point, width, height));
-    const shadowPolygon = sanitizeScreenPolygon(screenHull);
-    if (!shadowPolygon) {
-      continue;
-    }
-
-    shadows.push({
-      cubeIndex,
-      worldPoints: worldHull.map((point) => ({ x: point.x, y: point.y, z: point.z })),
-      screenPoints: shadowPolygon,
-      depth: cube.mesh.position.distanceToSquared(camera.position),
-    });
-  }
-
-  shadows.sort((a, b) => b.depth - a.depth);
-  return shadows;
 }
 
 const PAPER_BG_PRESET_STORAGE_KEY = "paperBackgroundDebugPreset.v1";
@@ -4982,15 +4477,14 @@ function buildSceneSvgExport() {
   const { width, height } = getExportFrameSize();
   renderer.render(scene, camera);
   const rawFaces = buildVisibleFaceData(width, height);
-  const rawShadows = buildShadowData(width, height);
   const faces = clipFacesByScreenOcclusion(rawFaces);
   const faceBrightnessNormalization = buildFaceBrightnessNormalization(faces);
   const brightnessProfile = readExportBrightnessProfileFromStorage();
   const paperPreset = { ...LAB_DEFAULT_PAPER_OPTIONS, ...readPaperBackgroundPresetFromStorage() };
   const cubeFillColor = resolveCubeFillColorFromPaper(paperPreset, EXPORT_CUBE_FILL_COLOR);
-  const shadows = clipShadowsByFaceOcclusion(rawShadows, faces);
+  const shadows = buildSceneShadows(width, height, faces);
+  const cubeShadowsByFace = groupCubeShadowsByFace(shadows);
   syncShadowSettingsFromUi();
-  const rasterShadows = shadowExportSettings.useRaster ? buildExperimentalRasterShadowExtraction(width, height, faces) : null;
 
   const hatchedFaces = [];
   const clipDefs = [];
@@ -5004,6 +4498,8 @@ function buildSceneSvgExport() {
         hatchDebugFaces.push(hatchedFace.debug);
       }
     });
+    // Right after its own side, so that nearer cubes still cover the shadow.
+    hatchedFaces.push(...(cubeShadowsByFace.get(shadowTargetKey(face)) || []).map(buildCubeShadowSvg));
   });
 
   const hatchDebugSummary = hatchDebugFaces.reduce((acc, item) => {
@@ -5029,48 +4525,11 @@ function buildSceneSvgExport() {
     examples: [],
   });
 
-  const shadowPolygons = rasterShadows
-    ? rasterShadows.floorPolygons.map((polygon, index) => buildDropShadowHatchedPolygonSvg({ cubeIndex: `raster-${index}` }, polygon, DROP_SHADOW_HATCH_STYLE)).join("\n")
-    : shadows.flatMap((shadow) => (
-      (shadow.clippedScreenPolygons || []).map((polygon) => (
-        buildDropShadowHatchedPolygonSvg(shadow, polygon, DROP_SHADOW_HATCH_STYLE)
-      ))
-    )).join("\n");
-
-  const cubeShadowStrengthMap = buildCubeShadowStrengthMap(faces);
-  const darkestShadowPolygons = rasterShadows ? "" : shadows.flatMap((shadow) => {
-    const cubeStats = cubeShadowStrengthMap.get(shadow.cubeIndex);
-    if (!cubeStats) {
-      return [];
-    }
-    const darkness = clamp01((1 - cubeStats.minBrightness) * 0.72 + cubeStats.maxShadowStrength * 0.45);
-    return (shadow.clippedScreenPolygons || []).map((polygon) => (
-      buildDarkestShadowHatchedPolygonSvg(shadow, polygon, darkness, cubeStats)
-    ));
-  }).join("\n");
-
-  const faceShadowPolygons = rasterShadows
-    ? rasterShadows.cubePolygons.map((polygon, index) => buildFaceShadowCellHatchedSvg({ cubeIndex: `raster-${index}`, faceName: "raster" }, { points: polygon, darkness: 0.95 })).join("\n")
-    : faces.flatMap((face) => (
-      clipFaceShadowCells(face)
-        .map((cell) => (
-          buildFaceShadowCellHatchedSvg(face, cell)
-        ))
-    )).join("\n");
-
-  const floorDebugPolygons = rasterShadows
-    ? rasterShadows.floorPolygons
-    : shadows.flatMap((shadow) => shadow.clippedScreenPolygons || []);
-  const cubeDebugPolygons = rasterShadows
-    ? rasterShadows.cubePolygons
-    : faces.flatMap((face) => clipFaceShadowCells(face).map((cell) => cell.points));
-  const shadowDebugFillLayer = buildShadowDebugFillLayer(floorDebugPolygons, cubeDebugPolygons);
-
-  const exportFaces = faces.map((face) => ({
-    ...face,
-    shadowCellCount: face.shadowCells ? face.shadowCells.length : 0,
-    shadowCells: undefined,
-  }));
+  const floorShadowSvg = shadows
+    .filter((shadow) => shadow.target.kind === "floor")
+    .map(buildFloorShadowSvg)
+    .join("\n");
+  const shadowDebugFillLayer = buildShadowDebugFillLayer(shadows);
 
   const metadata = escapeXml(JSON.stringify({
     camera: getCurrentView(),
@@ -5082,25 +4541,12 @@ function buildSceneSvgExport() {
       debugExportHatchVerbose: DEBUG_EXPORT_HATCH_VERBOSE,
     },
     hatchDebugSummary,
-    shadowDetection: rasterShadows ? "raster-experimental" : "geometry",
     faceBrightnessNormalization,
     shadowDebugFillOverlay: shadowExportSettings.debugFillOverlay,
-    shadowSettings: {
-      useRaster: shadowExportSettings.useRaster,
-      deltaThreshold: shadowExportSettings.deltaThreshold,
-      minComponentRatio: shadowExportSettings.minComponentRatio,
-      simplifyFloor: shadowExportSettings.simplifyFloor,
-      simplifyCube: shadowExportSettings.simplifyCube,
-    },
     hatchSeed: hatchExportSettings.seed,
-    shadowLab: {
-      floorPolygons: floorDebugPolygons,
-      cubePolygons: cubeDebugPolygons,
-    },
     hatchDebugFaces: DEBUG_EXPORT_HATCH_VERBOSE ? hatchDebugFaces : undefined,
     rawFaces,
-    rawShadows,
-    faces: exportFaces,
+    faces,
     shadows,
   }));
 
@@ -5119,11 +4565,9 @@ ${frameParts.background}
 ${frameParts.before}
 <g id="paperAgedArtwork">
 ${paperBackground.content}
-${shadowDebugFillLayer}
-<g id="dropShadows">${shadowPolygons}</g>
-<g id="dropShadowsDarkest">${darkestShadowPolygons}</g>
+<g id="dropShadows">${floorShadowSvg}</g>
 <g id="cubeFaces">${hatchedFaces.join("\n")}</g>
-<g id="faceShadows">${faceShadowPolygons}</g>
+${shadowDebugFillLayer}
 ${paperTopOverlay}
 </g>
 ${noiseParts.content}
@@ -5140,11 +4584,8 @@ ${hatchDebugOverlay}
       width,
       height,
       rawFaces,
-      rawShadows,
-      faces: exportFaces,
+      faces,
       shadows,
-      floorShadowPolygons: floorDebugPolygons,
-      cubeShadowPolygons: cubeDebugPolygons,
       hatchSeed: hatchExportSettings.seed,
     },
   };
@@ -5213,8 +4654,7 @@ function stripShadowsFromParsedScene(parsedScene) {
   return {
     ...parsedScene,
     shadowPolygons: [],
-    floorShadowPolygons: [],
-    cubeShadowPolygons: [],
+    shadows: [],
   };
 }
 
@@ -5490,73 +4930,34 @@ function buildGrayscaleSceneSvgExport() {
   const { width, height } = getExportFrameSize();
   renderer.render(scene, camera);
   const rawFaces = buildVisibleFaceData(width, height);
-  const rawShadows = buildShadowData(width, height);
   const faces = clipFacesByScreenOcclusion(rawFaces);
-  const shadows = clipShadowsByFaceOcclusion(rawShadows, faces);
+  const shadows = buildSceneShadows(width, height, faces);
+  const cubeShadowsByFace = groupCubeShadowsByFace(shadows);
   syncShadowSettingsFromUi();
-  const rasterShadows = shadowExportSettings.useRaster ? buildExperimentalRasterShadowExtraction(width, height, faces) : null;
   const paperPreset = { ...LAB_DEFAULT_PAPER_OPTIONS, ...readPaperBackgroundPresetFromStorage() };
   const cubeFillColor = resolveCubeFillColorFromPaper(paperPreset, EXPORT_CUBE_FILL_COLOR);
 
-  const facePolygons = faces.flatMap((face) => (
-    (face.clippedScreenPolygons || []).map((polygon) => (
+  const facePolygons = faces.flatMap((face) => [
+    ...(face.clippedScreenPolygons || []).map((polygon) => (
       `<polygon points="${pointsToSvgString(polygon)}" fill="${cubeFillColor}" stroke="#151515" stroke-opacity="0.36" stroke-width="0.85" data-layer="face" data-cube="${face.cubeIndex}" data-face="${face.faceName}" data-brightness="${face.brightness.toFixed(4)}" data-shadow="${face.shadowStrength.toFixed(4)}" data-tone="${faceToneFromLight(face).toFixed(4)}" />`
-    ))
-  )).join("\n");
+    )),
+    ...(cubeShadowsByFace.get(shadowTargetKey(face)) || []).map(buildCubeShadowSvg),
+  ]).join("\n");
 
-  const shadowPolygons = rasterShadows
-    ? rasterShadows.floorPolygons.map((polygon, index) => buildDropShadowHatchedPolygonSvg({ cubeIndex: `raster-${index}` }, polygon, DROP_SHADOW_HATCH_STYLE)).join("\n")
-    : shadows.flatMap((shadow) => (
-      (shadow.clippedScreenPolygons || []).map((polygon) => (
-        buildDropShadowHatchedPolygonSvg(shadow, polygon, DROP_SHADOW_HATCH_STYLE)
-      ))
-    )).join("\n");
-
-  const cubeShadowStrengthMap = buildCubeShadowStrengthMap(faces);
-  const darkestShadowPolygons = rasterShadows ? "" : shadows.flatMap((shadow) => {
-    const cubeStats = cubeShadowStrengthMap.get(shadow.cubeIndex);
-    if (!cubeStats) {
-      return [];
-    }
-    const darkness = clamp01((1 - cubeStats.minBrightness) * 0.72 + cubeStats.maxShadowStrength * 0.45);
-    return (shadow.clippedScreenPolygons || []).map((polygon) => (
-      buildDarkestShadowHatchedPolygonSvg(shadow, polygon, darkness, cubeStats)
-    ));
-  }).join("\n");
-
-  const faceShadowPolygons = rasterShadows
-    ? rasterShadows.cubePolygons.map((polygon, index) => buildFaceShadowCellHatchedSvg({ cubeIndex: `raster-${index}`, faceName: "raster" }, { points: polygon, darkness: 0.95 })).join("\n")
-    : faces.flatMap((face) => (
-      clipFaceShadowCells(face)
-        .map((cell) => (
-          buildFaceShadowCellHatchedSvg(face, cell)
-        ))
-    )).join("\n");
-
-  const floorDebugPolygons = rasterShadows
-    ? rasterShadows.floorPolygons
-    : shadows.flatMap((shadow) => shadow.clippedScreenPolygons || []);
-  const cubeDebugPolygons = rasterShadows
-    ? rasterShadows.cubePolygons
-    : faces.flatMap((face) => clipFaceShadowCells(face).map((cell) => cell.points));
-  const shadowDebugFillLayer = buildShadowDebugFillLayer(floorDebugPolygons, cubeDebugPolygons);
-
-  const exportFaces = faces.map((face) => ({
-    ...face,
-    shadowCellCount: face.shadowCells ? face.shadowCells.length : 0,
-    shadowCells: undefined,
-  }));
+  const floorShadowSvg = shadows
+    .filter((shadow) => shadow.target.kind === "floor")
+    .map(buildFloorShadowSvg)
+    .join("\n");
+  const shadowDebugFillLayer = buildShadowDebugFillLayer(shadows);
 
   const metadata = escapeXml(JSON.stringify({
     camera: getCurrentView(),
     width,
     height,
-    shadowDetection: rasterShadows ? "raster-experimental" : "geometry",
     shadowDebugFillOverlay: shadowExportSettings.debugFillOverlay,
     hatchSeed: hatchExportSettings.seed,
     rawFaces,
-    rawShadows,
-    faces: exportFaces,
+    faces,
     shadows,
   }));
 
@@ -5571,11 +4972,9 @@ ${frameParts.background}
 ${frameParts.before}
 <g id="paperAgedArtwork">
 ${paperBackground.content}
-${shadowDebugFillLayer}
-<g id="dropShadows">${shadowPolygons}</g>
-<g id="dropShadowsDarkest">${darkestShadowPolygons}</g>
+<g id="dropShadows">${floorShadowSvg}</g>
 <g id="cubeFaces">${facePolygons}</g>
-<g id="faceShadows">${faceShadowPolygons}</g>
+${shadowDebugFillLayer}
 ${paperTopOverlay}
 </g>
 ${noiseParts.content}
@@ -5591,8 +4990,7 @@ ${frameParts.overlay}
       width,
       height,
       rawFaces,
-      rawShadows,
-      faces: exportFaces,
+      faces,
       shadows,
       hatchSeed: hatchExportSettings.seed,
     },
