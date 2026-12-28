@@ -51,7 +51,7 @@ The studio advances physics in real time, so the same hash can settle slightly d
 
 ## Standard look
 
-The default look is defined once and used by the studio and the release render: `STANDARD_HATCHING` in `hatchingRules.js`, `STANDARD_PAPER` in `artwork.js`, and `DEFAULT_LOOK` in `camogli-3d.js`, which adds frame, background and noise and applies the URL parameters. Hatch mode and spacing of each face follow from its brightness (`studioDefaultHatchMode`, `studioDefaultSpacingForBrightness`), so they work for every hash.
+The default look is defined once and used by the studio and the release render: `STANDARD_HATCHING` in `hatchingRules.js`, `STANDARD_PAPER` in `background.js`, and `DEFAULT_LOOK` in `camogli-3d.js`, which adds frame, background and noise and applies the URL parameters. Hatch mode and spacing of each face follow from its brightness (`studioDefaultHatchMode`, `studioDefaultSpacingForBrightness`), so they work for every hash.
 
 The parameters from the studio's "Copy Studio + Paper Params" button override these defaults when they are added to the URL. The exception is the per-face list (`studio=`): its ids belong to one composition, and the renderer takes face hatching from the brightness bins instead.
 
@@ -59,20 +59,24 @@ The studio preset "Scott Default" is always built from these defaults. Save your
 
 ## Drop shadows
 
-Drop shadows are computed from the geometry and the key light (`buildSceneShadows` in `camogli-3d.js`); no rendered pixels are read. Move `keyLight` and the shadows follow.
+Drop shadows are computed from the geometry and the key light (`buildSceneShadows` in `dropShadows.js`); no rendered pixels are read. Move the key light in `scene.js` and the shadows follow.
 
 1. The receivers are the floor and every visible cube side that faces the light. Sides facing away are already in shade.
 2. Each cube is projected along the light onto the plane of the receiver. Only the part above the plane counts. The shadow is the convex hull of the projected corners.
 3. The shadows on one receiver are merged and clipped to its outline, then projected onto the drawing and clipped to what the camera sees.
 
-The result is a list of plain areas: `{ target, polygon, holes }`, where `target` is the floor or one side of one cube. A shadow on a cube is drawn right after its side, so nearer cubes still cover it. The sketch and the collector view fill the areas dark (`SHADOW_FILLS`). `?shadowStyle=color` fills them green on the floor and red on cubes, `?shadowStyle=hatch` hatches them. The style applies to every export. In the studio, the checkbox "green and red" under "Drop shadows" switches to the coloured style.
+The result is a list of plain areas: `{ target, polygon, holes }`, which `Scene.capture()` hands over as `Area` objects; `target` is the floor or one side of one cube. A shadow on a cube is drawn right after its side, so nearer cubes still cover it. The sketch and the collector view fill the areas dark (`SHADOW_FILLS`). `?shadowStyle=color` fills them green on the floor and red on cubes, `?shadowStyle=hatch` hatches them. The style applies to every export. In the studio, the checkbox "green and red" under "Drop shadows" switches to the coloured style.
 
 ## Files
 
 - `index.html`: collector view and ABX entry document (release mode, no UI).
 - `camogli-3d.html`: studio shell and controls UI.
-- `camogli-3d.js`: physics, camera, visible sides, drop shadows and studio UI.
+- `camogli-3d.js`: the application: animation loop, collector view, studio UI, exports and saved settings.
+- `scene.js`: the class `Scene` with the cubes, physics, camera and lights. `capture()` returns what the camera sees as a list of areas.
+- `visibleSides.js`, `dropShadows.js`: which parts of the cube sides are visible and how bright they are, and where shadows fall.
+- `sceneGeometry.js`, `clipping.js`: shape and projection of the cubes, and polygon clipping, for the two files above.
 - `artwork.js`: the class `Artwork`, the only renderer. It puts paper, shadows, sides and frame in order and writes the SVG.
+- `background.js`: the class `Background`, the paper.
 - `area.js`: the class `Area`, a visible piece of a cube side or a drop shadow. Both are the same class with different data.
 - `hatching.js`: the class `Hatching`, which fills one polygon with strokes and small circles.
 - `stroke.js`: the class `Stroke`, one stroke as if drawn by hand.
@@ -93,7 +97,7 @@ The result is a list of plain areas: `{ target, polygon, holes }`, where `target
 
 ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this repo as a directory build: `abx deploy-code --code-dir <dir> --backend arweave` (or `ipfs` with a dedicated gateway). The resolver serves `index.html` with `window.abxTokenData` injected, so the vendored Three.js r164 and cannon-es work as they are.
 
-- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `artwork.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `paperBackgroundTexture.js`, `polygon-clipping.umd.min.js` and `vendor/`.
+- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `paperBackgroundTexture.js`, `polygon-clipping.umd.min.js` and `vendor/`.
 - A render takes about 15 to 20 seconds in headless Chromium without a GPU. The ABX still capture waits 10 seconds by default, so set the collection parameter `render.captureDelay` to at least `60000`.
 - Set `render.aspectRatio` to `1.7778` (16:9) so stills are not letterboxed.
 - Traits: only `Cube Count`, which is always 30 unless the URL overrides it.

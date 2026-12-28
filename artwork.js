@@ -2,6 +2,7 @@
 // and writes them as SVG. Every image of the piece (collector view, studio
 // sketch and all exports) comes from this one class.
 
+import { Background } from "./background.js";
 import {
   buildFaceBrightnessNormalization,
   createDefaultBrightnessProfile,
@@ -9,31 +10,11 @@ import {
   hatchingSettingsForArea,
   STANDARD_HATCHING,
 } from "./hatchingRules.js";
-import { pointsToSvgString, sanitizeHexColor, sanitizeSvgColor, withSeededMathRandom } from "./drawingUtils.js";
+import { pointsToSvgString, sanitizeHexColor, withSeededMathRandom } from "./drawingUtils.js";
 
 const EXPORT_FRAME_PX = 36;
 export const EXPORT_FRAME_COLOR = "#f2f2f2";
 export const EXPORT_BACKGROUND_COLOR = "#121212";
-const EXPORT_CUBE_FILL_COLOR = "rgba(217, 217, 217, 1)";
-
-// Standard paper look. Width and height are replaced by the actual frame size.
-export const STANDARD_PAPER = {
-  width: 1920,
-  height: 1047,
-  paperColor: "#f2f0e9",
-  seedA: 398,
-  seedB: 253,
-  grainFreq: 2.2,
-  grainOpacity: 0.73,
-  stainFreq: 0.024,
-  stainOpacity: 0.11,
-  stainBlobFreq: 0.014,
-  stainBlobOpacity: 0.04,
-  stainBlobBlur: 9.2,
-  stainMixMode: "overlay",
-  softBlur: 0.4,
-  contrast: 1.16,
-};
 
 // Shadows are flat dark areas, so that they stand apart from the hatched sides.
 // The style "color" fills them green on the floor and red on cubes, "hatch"
@@ -50,13 +31,13 @@ const FLAT_OUTLINE = { color: "#151515", opacity: 0.36, width: 0.85 };
 // `look` holds everything that can be tuned; missing entries use the standard:
 // - hatching: strokes and circles, including `hatchSeed`
 // - brightnessProfile: hatch mode, spacing and colour per brightness range
-// - paper: options of PaperBackgroundTexture
+// - paper: options of Background
 // - appearance: frame, background and noise
 // - shadowStyle: one of SHADOW_STYLES
 // - faceStyle: "hatched", or "flat" for plain sides with an outline
 // - sides: hatching of single shadows, by the ids of their areas
 //
-// A `drawing` is what the scene hands over: { width, height, faces, shadows },
+// A `drawing` is what Scene.capture() hands over: { width, height, faces, shadows },
 // where faces and shadows are lists of Area, with the farthest side first.
 //
 // All randomness starts at `hatchSeed` on every call, so the same drawing with
@@ -65,7 +46,7 @@ export class Artwork {
   constructor(look = {}) {
     this.hatching = { ...STANDARD_HATCHING, ...look.hatching };
     this.brightnessProfile = look.brightnessProfile || createDefaultBrightnessProfile();
-    this.paper = { ...STANDARD_PAPER, ...look.paper };
+    this.background = new Background(look.paper);
     this.appearance = { ...look.appearance };
     this.shadowStyle = look.shadowStyle || "dark";
     this.faceStyle = look.faceStyle || "hatched";
@@ -100,8 +81,7 @@ export class Artwork {
   // their shadows, paper texture, noise, frame.
   buildContent(drawing, selection) {
     const { width, height, faces, shadows } = drawing;
-    const paper = buildPaperBackground(width, height, this.paper);
-    const paperTexture = buildPaperTextureOverlay(paper.content, paper.defs);
+    const background = this.background.toSvgParts(width, height);
     const frame = buildSvgFrameParts(width, height, "artworkFrame", this.appearance);
     const noise = buildSvgNoiseLayer(width, height, "artwork", this.appearance);
     const normalization = buildFaceBrightnessNormalization(faces);
@@ -109,8 +89,8 @@ export class Artwork {
       .map((area) => area.toSvg(this.lookOf(area, normalization), buildSelectionOverlay(area, selection)))
       .join("");
 
-    return `<defs>${paper.defs}${frame.defs}${noise.defs}</defs>${frame.background}${frame.before}`
-      + `<g id="paperAgedArtwork">${paper.content}${areas}${paperTexture}</g>`
+    return `<defs>${background.defs}${frame.defs}${noise.defs}</defs>${frame.background}${frame.before}`
+      + `<g id="paperAgedArtwork">${background.paper}${areas}${background.texture}</g>`
       + `${noise.content}${frame.after}${frame.overlay}`;
   }
 
@@ -119,7 +99,7 @@ export class Artwork {
   }
 
   sideLook(side, normalization) {
-    const fill = { color: resolveCubeFillColorFromPaper(this.paper), opacity: 1 };
+    const fill = { color: this.background.color, opacity: 1 };
     if (this.faceStyle === "flat") {
       return { fill, outline: FLAT_OUTLINE };
     }
@@ -202,69 +182,4 @@ function buildSvgFrameParts(width, height, idPrefix = "exportFrame", visualOptio
     after: "</g>",
     overlay: `<g id="canvasFrame" pointer-events="none"><rect x="0" y="0" width="${width}" height="${height}" fill="none" stroke="${frameColor}" stroke-width="${frame * 2}" /><rect x="${frame + 0.5}" y="${frame + 0.5}" width="${Math.max(0, innerWidth - 1)}" height="${Math.max(0, innerHeight - 1)}" fill="none" stroke="rgba(25,30,36,0.11)" stroke-width="1" /></g>`,
   };
-}
-
-export function buildPaperBackground(width, height, paperOptions) {
-  const fallback = {
-    defs: "",
-    content: `<rect x="0" y="0" width="${width}" height="${height}" fill="#ffffff" />`,
-  };
-  if (typeof window === "undefined" || typeof window.PaperBackgroundTexture !== "function") {
-    return fallback;
-  }
-  try {
-    const tempSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    const texture = new window.PaperBackgroundTexture(tempSvg, {
-      ...(paperOptions || {}),
-      width,
-      height,
-    });
-    texture.render();
-    const defsNode = tempSvg.querySelector("defs");
-    const rootGroup = tempSvg.querySelector("#paperTextureRoot");
-    if (!rootGroup) {
-      return fallback;
-    }
-    return {
-      defs: defsNode ? defsNode.innerHTML : "",
-      content: rootGroup.outerHTML,
-    };
-  } catch (_error) {
-    return fallback;
-  }
-}
-
-export function resolvePaperColor(paperOptions, fallback = "#d8d6ce") {
-  return sanitizeHexColor(paperOptions?.paperColor, fallback);
-}
-
-function resolveCubeFillColorFromPaper(paperOptions, fallback = EXPORT_CUBE_FILL_COLOR) {
-  const paperColor = resolvePaperColor(paperOptions, "");
-  if (paperColor) {
-    return paperColor;
-  }
-  return sanitizeSvgColor(fallback, "#d8d6ce");
-}
-
-function stripPaperBaseLayer(paperContent = "") {
-  if (typeof paperContent !== "string" || !paperContent.trim()) {
-    return "";
-  }
-  return paperContent
-    .replace(/<rect\b(?:(?!filter=)[^>])*\/?>/i, "")
-    .replace(/<rect\b(?:(?!filter=)[^>])*><\/rect>/i, "");
-}
-
-export function buildPaperTextureOverlay(paperContent = "", defs = "") {
-  const textureOnlyContent = stripPaperBaseLayer(paperContent);
-  if (!textureOnlyContent.trim()) {
-    return "";
-  }
-  const hasDirtyFilter = typeof defs === "string" && defs.includes("id=\"paperDirtyObjectFilter\"");
-  const overlayContent = textureOnlyContent.replace("id=\"paperTextureRoot\"", "id=\"paperTextureOverlayContent\"");
-  const directPass = `<g opacity="0.82">${overlayContent}</g>`;
-  const filteredPass = hasDirtyFilter
-    ? `<g opacity="0.9" filter="url(#paperDirtyObjectFilter)">${overlayContent}</g>`
-    : "";
-  return `<g id="paperTextureOverlay" pointer-events="none">${directPass}${filteredPass}</g>`;
 }

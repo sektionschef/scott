@@ -1,0 +1,340 @@
+// The three-dimensional scene: cubes that fall into a box, camera and lights. It
+// knows nothing about strokes or paper; capture() hands over what the camera
+// sees as a list of areas for Artwork.
+//
+// Three.js draws from Math.random for the id of every object, material and
+// geometry it creates, and so do the start positions of the cubes. Creating more
+// or fewer of them before the last cube therefore changes the pile of every hash.
+
+import * as THREE from "./vendor/three/three.module.js";
+import * as CANNON from "./vendor/cannon-es/cannon-es.js";
+import { Area } from "./area.js";
+import { sanitizeScreenPolygon } from "./clipping.js";
+import { buildSceneShadows } from "./dropShadows.js";
+import { FLOOR_HALF_SIZE } from "./sceneGeometry.js";
+import { buildVisibleFaceData, clipFacesByScreenOcclusion } from "./visibleSides.js";
+
+const CONTAINER_SIZE = 4.8;
+const WALL_HEIGHT = 11;
+const WALL_THICKNESS = 0.8;
+const SPAWN_INSET = 2.05;
+const SPAWN_BASE_Y = 3.2;
+const SPAWN_Y_STEP = 0.2;
+export const DROP_DELAY_MS = 110;
+// stepFixed() advances physics on a step counter instead of wall-clock time, so the settled layout depends only on the hash and not on frame rate,
+// timer jitter or how fast the device renders.
+export const FIXED_STEP_SECONDS = 1 / 60;
+const SPAWN_INTERVAL_STEPS = Math.round(DROP_DELAY_MS / 1000 / FIXED_STEP_SECONDS);
+
+export class Scene {
+  constructor({ cubeCount, aspect }) {
+    this.cubeCount = cubeCount;
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0xffffff);
+    this.camera = new THREE.PerspectiveCamera(42, aspect, 0.1, 120);
+    this.camera.position.set(11, 9.5, 13);
+    this.lights = createLights();
+    this.scene.add(...Object.values(this.lights));
+    this.world = createWorld();
+    this.materials = createMaterials();
+    this.objects = [];
+    this.cubes = [];
+    this.wallOutlines = [];
+    this.outlinesVisible = false;
+    this.stepCount = 0;
+  }
+
+  // Empty box on the floor, ready for the cubes.
+  build() {
+    for (const { mesh, body } of this.objects) {
+      this.scene.remove(mesh);
+      if (body) {
+        this.world.removeBody(body);
+      }
+      mesh.geometry?.dispose();
+    }
+    this.objects.length = 0;
+    this.cubes.length = 0;
+    this.wallOutlines.length = 0;
+    this.stepCount = 0;
+    this.makeGround();
+    this.makeContainerWalls();
+    this.setOutlinesVisible(false);
+  }
+
+  get isComplete() {
+    return this.cubes.length >= this.cubeCount;
+  }
+
+  // Simulated time of stepFixed().
+  get elapsedSeconds() {
+    return this.stepCount * FIXED_STEP_SECONDS;
+  }
+
+  // Colours of the live 3D view; the drawing takes its colours from Artwork.
+  setPaperColor(color) {
+    const base = new THREE.Color(color);
+    this.materials.ground.color.copy(base);
+    this.materials.wall.color.copy(base);
+    this.materials.cube.color.copy(base);
+    this.materials.cubeDark.color.copy(base).offsetHSL(0, 0, -0.08);
+    this.materials.cubeLight.color.copy(base).offsetHSL(0, 0, 0.04);
+  }
+
+  setOutlinesVisible(visible) {
+    this.outlinesVisible = visible;
+    for (const outline of this.wallOutlines) {
+      outline.visible = visible;
+    }
+  }
+
+  makeGround() {
+    const groundShape = new CANNON.Box(new CANNON.Vec3(FLOOR_HALF_SIZE.x, 0.5, FLOOR_HALF_SIZE.z));
+    const groundBody = new CANNON.Body({ mass: 0, material: new CANNON.Material("ground") });
+    groundBody.addShape(groundShape);
+    groundBody.position.set(0, -0.5, 0);
+    this.world.addBody(groundBody);
+
+    const groundMesh = new THREE.Mesh(new THREE.BoxGeometry(FLOOR_HALF_SIZE.x * 2, 1, FLOOR_HALF_SIZE.z * 2), this.materials.ground);
+    groundMesh.receiveShadow = true;
+    groundMesh.position.copy(groundBody.position);
+    this.scene.add(groundMesh);
+    this.objects.push({ body: groundBody, mesh: groundMesh });
+
+    const grid = new THREE.GridHelper(28, 28, 0xffffff, 0xffffff);
+    grid.position.y = 0.01;
+    grid.material.opacity = 0.05;
+    grid.material.transparent = true;
+    this.scene.add(grid);
+    this.objects.push({ body: null, mesh: grid });
+  }
+
+  addStaticBox(size, position, material) {
+    const body = new CANNON.Body({ mass: 0, material: new CANNON.Material("wall") });
+    body.addShape(new CANNON.Box(new CANNON.Vec3(size.x / 2, size.y / 2, size.z / 2)));
+    body.position.set(position.x, position.y, position.z);
+    this.world.addBody(body);
+
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), material);
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    mesh.position.copy(body.position);
+    mesh.visible = false;
+    this.scene.add(mesh);
+    this.objects.push({ body, mesh });
+
+    const edgeGeom = new THREE.EdgesGeometry(new THREE.BoxGeometry(size.x, size.y, size.z));
+    const edgeMat = new THREE.LineBasicMaterial({ color: 0xf6d7a3, transparent: true, opacity: 0.65 });
+    const outline = new THREE.LineSegments(edgeGeom, edgeMat);
+    outline.position.copy(body.position);
+    outline.visible = false;
+    this.scene.add(outline);
+    this.objects.push({ body: null, mesh: outline });
+    this.wallOutlines.push(outline);
+  }
+
+  makeContainerWalls() {
+    const half = CONTAINER_SIZE / 2;
+    const y = WALL_HEIGHT / 2;
+
+    this.addStaticBox(
+      { x: CONTAINER_SIZE + WALL_THICKNESS * 2, y: WALL_HEIGHT, z: WALL_THICKNESS },
+      { x: 0, y, z: half + WALL_THICKNESS / 2 },
+      this.materials.wall
+    );
+    this.addStaticBox(
+      { x: CONTAINER_SIZE + WALL_THICKNESS * 2, y: WALL_HEIGHT, z: WALL_THICKNESS },
+      { x: 0, y, z: -half - WALL_THICKNESS / 2 },
+      this.materials.wall
+    );
+    this.addStaticBox(
+      { x: WALL_THICKNESS, y: WALL_HEIGHT, z: CONTAINER_SIZE },
+      { x: half + WALL_THICKNESS / 2, y, z: 0 },
+      this.materials.wall
+    );
+    this.addStaticBox(
+      { x: WALL_THICKNESS, y: WALL_HEIGHT, z: CONTAINER_SIZE },
+      { x: -half - WALL_THICKNESS / 2, y, z: 0 },
+      this.materials.wall
+    );
+  }
+
+  addNextCube() {
+    const index = this.cubes.length;
+    const edge = 0.84 + ((index % 3) * 0.1);
+    const spawnHalf = Math.max(0.34, (CONTAINER_SIZE / 2) - SPAWN_INSET);
+    const ringAngle = index * 2.399963229728653;
+    const ringRadius = ((index % 5) / 4) * spawnHalf;
+    const body = new CANNON.Body({ mass: 1.4, material: new CANNON.Material("cube") });
+    body.addShape(new CANNON.Box(new CANNON.Vec3(edge / 2, edge / 2, edge / 2)));
+    body.position.set(
+      Math.cos(ringAngle) * ringRadius,
+      SPAWN_BASE_Y + index * SPAWN_Y_STEP,
+      Math.sin(ringAngle) * ringRadius
+    );
+    body.quaternion.setFromEuler(
+      (Math.random() - 0.5) * Math.PI * 0.05,
+      Math.random() * Math.PI * 2,
+      (Math.random() - 0.5) * Math.PI * 0.05
+    );
+    body.linearDamping = 0.34;
+    body.angularDamping = 0.48;
+    body.allowSleep = true;
+    body.sleepSpeedLimit = 0.18;
+    body.sleepTimeLimit = 0.55;
+    body.sleep();
+    body.wakeUp();
+    this.world.addBody(body);
+
+    const palette = [this.materials.cube, this.materials.cubeDark, this.materials.cubeLight];
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(edge, edge, edge),
+      palette[index % palette.length]
+    );
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.scene.add(mesh);
+
+    this.cubes.push({ body, mesh, edge });
+    this.objects.push({ body, mesh });
+  }
+
+  // Advances the studio's simulation by the time that has passed.
+  step(deltaSeconds) {
+    this.world.step(1 / 60, deltaSeconds, 3);
+    this.syncMeshes();
+  }
+
+  // One deterministic simulation tick: release the cubes that are due at this
+  // step, then advance the world by exactly one fixed step.
+  stepFixed() {
+    while (!this.isComplete && this.stepCount >= this.cubes.length * SPAWN_INTERVAL_STEPS) {
+      this.addNextCube();
+    }
+    this.world.step(FIXED_STEP_SECONDS);
+    this.syncMeshes();
+    this.stepCount += 1;
+  }
+
+  syncMeshes() {
+    for (const { mesh, body } of this.cubes) {
+      mesh.position.copy(body.position);
+      mesh.quaternion.copy(body.quaternion);
+    }
+  }
+
+  get movingCubeCount() {
+    return this.cubes.filter(({ body }) => body.sleepState !== CANNON.Body.SLEEPING && !hasLowMotion(body)).length;
+  }
+
+  get isSettled() {
+    return this.isComplete && this.movingCubeCount === 0;
+  }
+
+  cubeLayout() {
+    return this.cubes.map((object, index) => ({
+      index,
+      edge: object.edge,
+      position: {
+        x: object.body.position.x,
+        y: object.body.position.y,
+        z: object.body.position.z,
+      },
+      quaternion: {
+        x: object.body.quaternion.x,
+        y: object.body.quaternion.y,
+        z: object.body.quaternion.z,
+        w: object.body.quaternion.w,
+      },
+    }));
+  }
+
+  // Puts all cubes where a saved layout has them. Returns false, without moving
+  // any cube, if the layout does not fit this scene.
+  applyCubeLayout(layout) {
+    if (!this.isComplete || !Array.isArray(layout) || layout.length !== this.cubes.length
+      || !layout.every((saved) => saved?.position && saved?.quaternion)) {
+      return false;
+    }
+    this.cubes.forEach(({ body }, index) => {
+      const { position, quaternion } = layout[index];
+      body.position.set(position.x, position.y, position.z);
+      body.quaternion.set(quaternion.x, quaternion.y, quaternion.z, quaternion.w);
+      body.velocity.set(0, 0, 0);
+      body.angularVelocity.set(0, 0, 0);
+      body.sleep();
+    });
+    this.syncMeshes();
+    return true;
+  }
+
+  // The current view as a drawing for Artwork: every visible piece of a side and
+  // every drop shadow is an Area, in coordinates of a width x height image.
+  capture(width, height) {
+    this.scene.updateMatrixWorld();
+    this.camera.updateMatrixWorld();
+    const sides = clipFacesByScreenOcclusion(buildVisibleFaceData(this, width, height));
+    const pieces = sides.flatMap((side) => side.clippedScreenPolygons
+      .map(sanitizeScreenPolygon)
+      .filter(Boolean)
+      .map((polygon) => ({ ...side, polygon })));
+    return {
+      width,
+      height,
+      faces: pieces.map((piece, index) => Area.side(piece, index)),
+      shadows: buildSceneShadows(this, width, height, sides).map((shadow, index) => Area.shadow(shadow, index)),
+    };
+  }
+}
+
+function hasLowMotion(body) {
+  return body.velocity.lengthSquared() < 0.025 && body.angularVelocity.lengthSquared() < 0.02;
+}
+
+function createLights() {
+  // Rembrandt: minimal ambient so shadows go deep
+  const ambient = new THREE.AmbientLight(0xffffff, 0.28);
+
+  // Key light: warm, steep (70°), offset 30° to the left — one face blazing
+  const key = new THREE.DirectionalLight(0xffffff, 4.2);
+  key.position.set(-5, 18, 6);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.camera.left = -16;
+  key.shadow.camera.right = 16;
+  key.shadow.camera.top = 16;
+  key.shadow.camera.bottom = -16;
+  key.shadow.camera.near = 0.5;
+  key.shadow.camera.far = 40;
+
+  // Fill: very cool, very dim — just enough to reveal shadow-side form
+  const fill = new THREE.DirectionalLight(0xffffff, 0.18);
+  fill.position.set(10, 6, -8);
+
+  // Rim: faint warm edge light from behind to silhouette the tower
+  const rim = new THREE.DirectionalLight(0xffffff, 0.32);
+  rim.position.set(2, 4, -14);
+
+  return { ambient, key, fill, rim };
+}
+
+function createWorld() {
+  const world = new CANNON.World();
+  world.gravity.set(0, -9.82, 0);
+  world.broadphase = new CANNON.NaiveBroadphase();
+  world.allowSleep = true;
+  world.solver.iterations = 12;
+  world.defaultContactMaterial.friction = 0.88;
+  world.defaultContactMaterial.restitution = 0.01;
+  return world;
+}
+
+function createMaterials() {
+  return {
+    ground: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.98, metalness: 0.0 }),
+    cube: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 }),
+    cubeDark: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 }),
+    cubeLight: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 }),
+    wall: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.98, metalness: 0.01 }),
+  };
+}
