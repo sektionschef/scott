@@ -30,7 +30,7 @@ Without a `hash`, the page picks a random one on every load.
 3. Press "Export SVG". This downloads an SVG and opens the "Sketch" tab, where paper, hatching, frame and background can be tuned. "Export SVG (no shadows)" opens the same tab without shadows and downloads nothing.
 4. Press "Download SVG" in the "Sketch" tab to save the tuned result.
 
-The file from "Export SVG" comes from an older renderer with fainter shadows. "Download SVG" in the "Sketch" tab gives the look of the collector view. "Export Grayscale SVG" is a third, legacy style with flat faces.
+"Export SVG" and "Download SVG" in the "Sketch" tab write the same drawing, in the look of the collector view unless you have tuned it or set another default preset. "Export Grayscale SVG" draws the cube sides flat with an outline and without hatching.
 
 The studio advances physics in real time, so the same hash can settle slightly differently there. Only release mode is reproducible.
 
@@ -38,6 +38,7 @@ The studio advances physics in real time, so the same hash can settle slightly d
 
 - `seed.js` provides all randomness. It reads the ABX token data `seed` (`window.abxTokenData` or `?abx=`, resolved by `vendor/abx/abx.js`), else `window.tokenData.hash` (classic Art Blocks), else `?hash=0x...` locally, else generates a random hash. It seeds two sfc32 generators from the two halves of the 32-byte hash (`Seed.rand`) and publishes traits on `window.$features` and through `abx.traits()` (`Seed.setFeatures`).
 - `camogli-3d.js` sets `Math.random = Seed.rand`, so helper code that calls `Math.random` is deterministic too.
+- The drawing itself does not continue that sequence. `Artwork` starts its own generator at `hatchSeed` (default 1) on every call, so the same cubes with the same look always give the same SVG, however often they are drawn.
 - Release mode (`?release=1` or `window.CAMOGLI_RUNTIME_CONFIG = { releaseMode: true }`):
   - advances physics on a fixed 1/60 s step counter and spawns cubes by step count, so the settled layout depends only on the hash;
   - runs several fixed steps per drawn frame when the device is slow, so headless capture workers finish in about real time with the same result;
@@ -45,12 +46,12 @@ The studio advances physics in real time, so the same hash can settle slightly d
   - disables the orbit controls, so dragging the live view cannot change the composition;
   - ignores studio presets saved in localStorage;
   - renders the final SVG once the cubes settle (or after 18 simulated seconds) and calls `abx.done()` and `$renderPreview()`;
-  - draws the artwork with the studio's sketch renderer (`buildReleaseArtworkSvg`), so the collector view and the studio's "Sketch" tab show the same look.
+  - draws the artwork with the same class as the studio (`Artwork` in `artwork.js`), so the collector view and the studio's "Sketch" tab show the same look.
 - `?cubeCount=` (6 to 80, default 30) overrides the cube count in release mode.
 
 ## Standard look
 
-The default look is defined once in `camogli-3d.js` and used by the studio and the release render: `SVG_EXPORT_STUDIO_DEFAULT_GLOBALS` (hatching), `LAB_DEFAULT_PAPER_OPTIONS` (paper) and `exportVisualSettings` (frame, background, noise). Hatch mode and spacing of each face follow from its brightness (`studioDefaultHatchMode`, `studioDefaultSpacingForBrightness`), so they work for every hash.
+The default look is defined once and used by the studio and the release render: `STANDARD_HATCHING` in `hatching.js`, `STANDARD_PAPER` in `artwork.js`, and `DEFAULT_LOOK` in `camogli-3d.js`, which adds frame, background and noise and applies the URL parameters. Hatch mode and spacing of each face follow from its brightness (`studioDefaultHatchMode`, `studioDefaultSpacingForBrightness`), so they work for every hash.
 
 The parameters from the studio's "Copy Studio + Paper Params" button override these defaults when they are added to the URL. The exception is the per-face list (`studio=`): its ids belong to one composition, and the renderer takes face hatching from the brightness bins instead.
 
@@ -64,13 +65,16 @@ Drop shadows are computed from the geometry and the key light (`buildSceneShadow
 2. Each cube is projected along the light onto the plane of the receiver. Only the part above the plane counts. The shadow is the convex hull of the projected corners.
 3. The shadows on one receiver are merged and clipped to its outline, then projected onto the drawing and clipped to what the camera sees.
 
-The result is a list of plain areas: `{ target, polygon, holes }`, where `target` is the floor or one side of one cube. A shadow on a cube is drawn right after its side, so nearer cubes still cover it. The sketch and the collector view fill the areas dark (`SHADOW_FILLS`). `?shadowStyle=color` fills them green on the floor and red on cubes, `?shadowStyle=hatch` hatches them. "Export SVG" always hatches them. `?shadowDebugFill=1` fills the areas in "Export SVG" (green on the floor, red on cubes).
+The result is a list of plain areas: `{ target, polygon, holes }`, where `target` is the floor or one side of one cube. A shadow on a cube is drawn right after its side, so nearer cubes still cover it. The sketch and the collector view fill the areas dark (`SHADOW_FILLS`). `?shadowStyle=color` fills them green on the floor and red on cubes, `?shadowStyle=hatch` hatches them. The style applies to every export. In the studio, the checkbox "green and red" under "Drop shadows" switches to the coloured style.
 
 ## Files
 
 - `index.html`: collector view and ABX entry document (release mode, no UI).
 - `camogli-3d.html`: studio shell and controls UI.
-- `camogli-3d.js`: physics, camera, studio UI, shadow and hatching SVG export.
+- `camogli-3d.js`: physics, camera, visible sides, drop shadows and studio UI.
+- `artwork.js`: the class `Artwork`, the only renderer. It puts paper, shadows, sides and frame in order and writes the SVG.
+- `hatching.js`: strokes and hatching of polygons, and the hatching rules by brightness.
+- `drawingUtils.js`: seeded randomness, colour checks and SVG point lists for the drawing modules.
 - `seed.js`: hash, PRNG, features.
 - `utilsSVG.js`, `gaussian.js`: math, random and SVG helpers loaded as globals.
 - `paperBackgroundTexture.js`: configurable paper background generator; `debugPaperBackground.html` + `debugPaperBackground.js` is its tuning lab.
@@ -85,7 +89,7 @@ The result is a list of plain areas: `{ target, polygon, holes }`, where `target
 
 ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this repo as a directory build: `abx deploy-code --code-dir <dir> --backend arweave` (or `ipfs` with a dedicated gateway). The resolver serves `index.html` with `window.abxTokenData` injected, so the vendored Three.js r164 and cannon-es work as they are.
 
-- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `gaussian.js`, `utilsSVG.js`, `paperBackgroundTexture.js`, `polygon-clipping.umd.min.js` and `vendor/`.
+- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `artwork.js`, `hatching.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `paperBackgroundTexture.js`, `polygon-clipping.umd.min.js` and `vendor/`.
 - A render takes about 15 to 20 seconds in headless Chromium without a GPU. The ABX still capture waits 10 seconds by default, so set the collection parameter `render.captureDelay` to at least `60000`.
 - Set `render.aspectRatio` to `1.7778` (16:9) so stills are not letterboxed.
 - Traits: only `Cube Count`, which is always 30 unless the URL overrides it.
