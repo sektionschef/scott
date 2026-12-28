@@ -20,6 +20,6 @@
 
 ## Safe Editing Rules
 
-- Three.js draws from the seeded `Math.random` for every object it creates. Creating more or fewer Three.js objects before the last cube changes the pile of every hash; see the comment in `scene.js`.
+- `Seed.rand` is reserved for the start positions of the cubes. Do not call it elsewhere; an additional call changes the pile of every hash.
 - Prefer minimal, localized edits.
 - After changing physics, geometry or export code, render the same `index.html?hash=...` URL at two different viewport sizes and compare `window.lastCamogliSvgMarkup`; it must be identical.

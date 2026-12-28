@@ -2,9 +2,9 @@
 // knows nothing about strokes or paper; capture() hands over what the camera
 // sees as a list of areas for Artwork.
 //
-// Three.js draws from Math.random for the id of every object, material and
-// geometry it creates, and so do the start positions of the cubes. Creating more
-// or fewer of them before the last cube therefore changes the pile of every hash.
+// The start positions of the cubes come from `random`, which nothing else may
+// use. So the pile depends only on the hash and this file, however many objects
+// Three.js creates.
 
 import * as THREE from "./vendor/three/three.module.js";
 import * as CANNON from "./vendor/cannon-es/cannon-es.js";
@@ -27,7 +27,8 @@ export const FIXED_STEP_SECONDS = 1 / 60;
 const SPAWN_INTERVAL_STEPS = Math.round(DROP_DELAY_MS / 1000 / FIXED_STEP_SECONDS);
 
 export class Scene {
-  constructor({ cubeCount, aspect }) {
+  constructor({ cubeCount, aspect, random }) {
+    this.random = random;
     this.cubeCount = cubeCount;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xffffff);
@@ -173,9 +174,9 @@ export class Scene {
       Math.sin(ringAngle) * ringRadius
     );
     body.quaternion.setFromEuler(
-      (Math.random() - 0.5) * Math.PI * 0.05,
-      Math.random() * Math.PI * 2,
-      (Math.random() - 0.5) * Math.PI * 0.05
+      (this.random() - 0.5) * Math.PI * 0.05,
+      this.random() * Math.PI * 2,
+      (this.random() - 0.5) * Math.PI * 0.05
     );
     body.linearDamping = 0.34;
     body.angularDamping = 0.48;

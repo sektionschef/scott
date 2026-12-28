@@ -37,7 +37,7 @@ The studio advances physics in real time, so the same hash can settle slightly d
 ## Randomness and release mode
 
 - `seed.js` provides all randomness. It reads the ABX token data `seed` (`window.abxTokenData` or `?abx=`, resolved by `vendor/abx/abx.js`), else `window.tokenData.hash` (classic Art Blocks), else `?hash=0x...` locally, else generates a random hash. It seeds two sfc32 generators from the two halves of the 32-byte hash (`Seed.rand`) and publishes traits on `window.$features` and through `abx.traits()` (`Seed.setFeatures`).
-- `camogli-3d.js` sets `Math.random = Seed.rand`, so helper code that calls `Math.random` is deterministic too.
+- `Seed.rand` belongs to the cubes alone: `Scene` gets it for their start positions. `camogli-3d.js` replaces `Math.random` with a second generator from the hash, so Three.js and helper code are deterministic too but cannot change the pile.
 - The drawing itself does not continue that sequence. `Artwork` starts its own generator at `hatchSeed` (default 1) on every call, so the same cubes with the same look always give the same SVG, however often they are drawn.
 - Release mode (`?release=1` or `window.CAMOGLI_RUNTIME_CONFIG = { releaseMode: true }`):
   - advances physics on a fixed 1/60 s step counter and spawns cubes by step count, so the settled layout depends only on the hash;

@@ -1,11 +1,11 @@
-// Draws from Math.random, so that Artwork's seeded generator covers it, too.
+// The random helpers draw from Math.random, so that Artwork's seeded generator covers them, too.
 function getRandomFromInterval(min, max) {
     return Math.random() * (max - min) + min;
 }
 
 
 function getRandomFromList(items) {
-    return items[Math.floor(Seed.rand() * items.length)];
+    return items[Math.floor(Math.random() * items.length)];
 }
 
 
@@ -177,7 +177,7 @@ function createCoordString(p) {
 
 function getRandomIndex(lengthy) {
     let randomIndex = Array.from({ length: lengthy }, (x, i) => i);
-    randomIndex.sort(() => Seed.rand() - 0.5);
+    randomIndex.sort(() => Math.random() - 0.5);
     return randomIndex
 }
 

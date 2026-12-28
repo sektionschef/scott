@@ -19,11 +19,13 @@ import {
   studioDefaultHatchMode,
   studioDefaultSpacingForBrightness,
 } from "./hatchingRules.js";
-import { sanitizeHexColor, sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
+import { createMulberry32, sanitizeHexColor, sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
 import { DROP_DELAY_MS, FIXED_STEP_SECONDS, Scene } from "./scene.js";
 
-// Match legacy debug runtime randomness: gaussianRand() uses Math.random internally.
-Math.random = Seed.rand;
+// The cubes have Seed.rand to themselves. Everything else that asks for random
+// numbers, such as Three.js for the ids of its objects, gets a generator of its
+// own, which also depends only on the hash.
+Math.random = createMulberry32(parseInt(Seed.hash.slice(2, 10), 16));
 
 const container = document.getElementById("app");
 const statusNode = document.getElementById("status");
@@ -114,7 +116,7 @@ function computeCanvasFrame() {
 }
 
 const CUBE_COUNT = resolveCubeCount();
-const scene = new Scene({ cubeCount: CUBE_COUNT, aspect: CANVAS_ASPECT });
+const scene = new Scene({ cubeCount: CUBE_COUNT, aspect: CANVAS_ASPECT, random: Seed.rand });
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
 renderer.setPixelRatio(RELEASE_MODE ? 1 : Math.min(window.devicePixelRatio || 1, 2));
