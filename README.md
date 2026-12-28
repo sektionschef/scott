@@ -64,7 +64,7 @@ Drop shadows are computed from the geometry and the key light (`buildSceneShadow
 2. Each cube is projected along the light onto the plane of the receiver. Only the part above the plane counts. The shadow is the convex hull of the projected corners.
 3. The shadows on one receiver are merged and clipped to its outline, then projected onto the drawing and clipped to what the camera sees.
 
-The result is a list of plain areas: `{ target, polygon, holes }`, where `target` is the floor or one side of one cube. A shadow on a cube is drawn right after its side, so nearer cubes still cover it. The sketch and the collector view fill the areas dark (`SHADOW_FILL`); `?shadowStyle=hatch` hatches them instead. "Export SVG" always hatches them. `?shadowDebugFill=1` fills the areas in "Export SVG" (green on the floor, red on cubes).
+The result is a list of plain areas: `{ target, polygon, holes }`, where `target` is the floor or one side of one cube. A shadow on a cube is drawn right after its side, so nearer cubes still cover it. The sketch and the collector view fill the areas green on the floor and red on cubes (`SHADOW_FILL`); `?shadowStyle=hatch` hatches them instead. "Export SVG" always hatches them. `?shadowDebugFill=1` fills the areas in "Export SVG" (green on the floor, red on cubes).
 
 ## Files
 
