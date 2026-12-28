@@ -2171,14 +2171,18 @@ const SHADOW_LOOKS = {
   cube: { brightness: 0.08, spacing: 0.75 },
 };
 
-// Shadows are flat areas, green on the floor and red on cubes, so that they
-// stand apart from the hatched sides and from each other.
-// "?shadowStyle=hatch" draws them hatched instead.
-const SHADOW_STYLE = searchParams.get("shadowStyle") === "hatch" ? "hatch" : "fill";
-const SHADOW_FILL = { floor: "#1f8a4c", cube: "#c22f2a", opacity: 0.55 };
+// Shadows are flat dark areas, so that they stand apart from the hatched sides.
+// "?shadowStyle=color" fills them green on the floor and red on cubes,
+// "?shadowStyle=hatch" hatches them.
+const SHADOW_FILL_OPACITY = 0.55;
+const SHADOW_FILLS = {
+  dark: { floor: "#141414", cube: "#141414" },
+  color: { floor: "#1f8a4c", cube: "#c22f2a" },
+};
+const SHADOW_STYLE = ["color", "hatch"].includes(searchParams.get("shadowStyle")) ? searchParams.get("shadowStyle") : "dark";
 
 function buildShadowFillSvg(shadow) {
-  return `<path d="${shadowOutlinePath(shadow)}" fill="${SHADOW_FILL[shadow.target.kind]}" fill-opacity="${SHADOW_FILL.opacity}" fill-rule="evenodd" stroke="none" />`;
+  return `<path d="${shadowOutlinePath(shadow)}" fill="${SHADOW_FILLS[SHADOW_STYLE][shadow.target.kind]}" fill-opacity="${SHADOW_FILL_OPACITY}" fill-rule="evenodd" stroke="none" />`;
 }
 
 function shadowSideId(shadow, index) {
@@ -2398,7 +2402,7 @@ function renderSvgHatch3DPreview(svgNode, parsedScene, labGlobals, labState, onS
     };
     const drawShadow = (shadow) => {
       const sideId = shadowSideId(shadow, shadows.indexOf(shadow));
-      const content = SHADOW_STYLE === "fill" ? buildShadowFillSvg(shadow) : buildShadowHatchSvg(shadow, sideId);
+      const content = SHADOW_STYLE === "hatch" ? buildShadowHatchSvg(shadow, sideId) : buildShadowFillSvg(shadow);
       return `<g data-face-id="${sideId}" data-layer="shadow">${content}${selectionOverlay(pointsToSvgString(shadow.polygon), sideId)}</g>`;
     };
     html += shadows.filter((shadow) => shadow.target.kind === "floor").map(drawShadow).join("");
