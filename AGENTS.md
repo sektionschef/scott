@@ -10,7 +10,8 @@
 1. `README.md` for structure, release mode and known Art Blocks gaps.
 2. `seed.js` for hash handling and the PRNG.
 3. `artwork.js` for the drawing order and the SVG output, then `area.js`, `hatching.js` and `stroke.js` for what it draws, and `hatchingRules.js` for the look.
-4. `camogli-3d.js` (large): scene, drop shadows and studio; constants and release-mode switches are near the top.
+4. `scene.js` for cubes, physics, camera and light, with `visibleSides.js` and `dropShadows.js`.
+5. `camogli-3d.js` (large): animation loop, release mode and studio UI; the release-mode switches are near the top.
 
 ## Important Reality Checks
 
@@ -19,5 +20,6 @@
 
 ## Safe Editing Rules
 
+- Three.js draws from the seeded `Math.random` for every object it creates. Creating more or fewer Three.js objects before the last cube changes the pile of every hash; see the comment in `scene.js`.
 - Prefer minimal, localized edits.
 - After changing physics, geometry or export code, render the same `index.html?hash=...` URL at two different viewport sizes and compare `window.lastCamogliSvgMarkup`; it must be identical.

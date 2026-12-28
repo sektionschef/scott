@@ -1,18 +1,13 @@
 import "./seed.js";
 import * as THREE from "./vendor/three/three.module.js";
 import { OrbitControls } from "./vendor/three/examples/jsm/controls/OrbitControls.js";
-import * as CANNON from "./vendor/cannon-es/cannon-es.js";
-import { Area } from "./area.js";
 import {
   Artwork,
-  buildPaperBackground,
-  buildPaperTextureOverlay,
   EXPORT_BACKGROUND_COLOR,
   EXPORT_FRAME_COLOR,
-  resolvePaperColor,
   SHADOW_STYLES,
-  STANDARD_PAPER,
 } from "./artwork.js";
+import { Background, STANDARD_PAPER } from "./background.js";
 import {
   buildFaceBrightnessNormalization,
   createDefaultBrightnessProfile,
@@ -24,7 +19,8 @@ import {
   studioDefaultHatchMode,
   studioDefaultSpacingForBrightness,
 } from "./hatchingRules.js";
-import { clamp01, sanitizeHexColor, sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
+import { sanitizeHexColor, sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
+import { DROP_DELAY_MS, FIXED_STEP_SECONDS, Scene } from "./scene.js";
 
 // Match legacy debug runtime randomness: gaussianRand() uses Math.random internally.
 Math.random = Seed.rand;
@@ -90,16 +86,12 @@ const RESET_STATE_STORAGE_KEYS = [
 ];
 let pendingLayoutRestore = false;
 
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xffffff);
-
 const CANVAS_ASPECT = 16 / 9;
 // Release mode renders and exports at this fixed size, whatever the window or
 // device pixel ratio, so a hash gives the same artwork on every screen. The
 // page only scales the result for display.
 const RELEASE_RENDER_WIDTH = 1600;
 const RELEASE_RENDER_HEIGHT = 900;
-const CANVAS_MARGIN_PX = 24;
 
 function computeCanvasFrame() {
   if (RELEASE_MODE) {
@@ -121,8 +113,8 @@ function computeCanvasFrame() {
   };
 }
 
-const camera = new THREE.PerspectiveCamera(42, CANVAS_ASPECT, 0.1, 120);
-camera.position.set(11, 9.5, 13);
+const CUBE_COUNT = resolveCubeCount();
+const scene = new Scene({ cubeCount: CUBE_COUNT, aspect: CANVAS_ASPECT });
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
 renderer.setPixelRatio(RELEASE_MODE ? 1 : Math.min(window.devicePixelRatio || 1, 2));
@@ -137,6 +129,10 @@ container.style.position = "relative";
 renderer.domElement.style.position = "relative";
 renderer.domElement.style.zIndex = "1";
 container.appendChild(renderer.domElement);
+
+function renderScene() {
+  renderer.render(scene.scene, scene.camera);
+}
 
 // Studio: the canvas is sized to the pane in CSS pixels. Release: the drawing
 // buffer keeps the fixed release size and CSS scales it to fit the pane.
@@ -194,26 +190,25 @@ function renderLivePaperOverlay(frame = null) {
   }
   ensureLivePaperOverlayAttached();
   const nextFrame = frame || computeCanvasFrame();
-  const paperBackground = buildPaperBackground(nextFrame.width, nextFrame.height, readLivePaperOptions());
-  const paperTopOverlay = buildPaperTextureOverlay(paperBackground.content, paperBackground.defs);
-  livePaperOverlaySvg.style.display = paperTopOverlay ? "block" : "none";
+  const { defs, texture } = readLiveBackground().toSvgParts(nextFrame.width, nextFrame.height);
+  livePaperOverlaySvg.style.display = texture ? "block" : "none";
   livePaperOverlaySvg.setAttribute("viewBox", `0 0 ${nextFrame.width} ${nextFrame.height}`);
   livePaperOverlaySvg.setAttribute("width", String(nextFrame.width));
   livePaperOverlaySvg.setAttribute("height", String(nextFrame.height));
-  livePaperOverlaySvg.innerHTML = `<defs>${paperBackground.defs}</defs>${paperTopOverlay}`;
+  livePaperOverlaySvg.innerHTML = `<defs>${defs}</defs>${texture}`;
 }
 
 function applyCanvasFrame() {
   if (studioActive) return;
   const frame = computeCanvasFrame();
-  camera.aspect = CANVAS_ASPECT;
-  camera.updateProjectionMatrix();
+  scene.camera.aspect = CANVAS_ASPECT;
+  scene.camera.updateProjectionMatrix();
   setRendererSize(frame);
   renderLivePaperOverlay(frame);
-  renderer.render(scene, camera);
+  renderScene();
 }
 
-const controls = new OrbitControls(camera, renderer.domElement);
+const controls = new OrbitControls(scene.camera, renderer.domElement);
 controls.enableDamping = true;
 controls.target.set(0, 1.9, 0);
 controls.minDistance = 5;
@@ -223,64 +218,6 @@ controls.maxPolarAngle = Math.PI * 0.495;
 controls.enabled = !RELEASE_MODE;
 controls.update();
 
-// Rembrandt: minimal ambient so shadows go deep
-const ambient = new THREE.AmbientLight(0xffffff, 0.28);
-scene.add(ambient);
-
-// Key light: warm, steep (70°), offset 30° to the left — one face blazing
-const keyLight = new THREE.DirectionalLight(0xffffff, 4.2);
-keyLight.position.set(-5, 18, 6);
-keyLight.castShadow = true;
-keyLight.shadow.mapSize.set(2048, 2048);
-keyLight.shadow.camera.left = -16;
-keyLight.shadow.camera.right = 16;
-keyLight.shadow.camera.top = 16;
-keyLight.shadow.camera.bottom = -16;
-keyLight.shadow.camera.near = 0.5;
-keyLight.shadow.camera.far = 40;
-scene.add(keyLight);
-
-// Fill: very cool, very dim — just enough to reveal shadow-side form
-const fillLight = new THREE.DirectionalLight(0xffffff, 0.18);
-fillLight.position.set(10, 6, -8);
-scene.add(fillLight);
-
-// Rim: faint warm edge light from behind to silhouette the tower
-const rimLight = new THREE.DirectionalLight(0xffffff, 0.32);
-rimLight.position.set(2, 4, -14);
-scene.add(rimLight);
-
-const world = new CANNON.World();
-world.gravity.set(0, -9.82, 0);
-world.broadphase = new CANNON.NaiveBroadphase();
-world.allowSleep = true;
-world.solver.iterations = 12;
-world.defaultContactMaterial.friction = 0.88;
-world.defaultContactMaterial.restitution = 0.01;
-
-const materials = {
-  ground: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.98, metalness: 0.0 }),
-  cube: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 }),
-  cubeDark: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 }),
-  cubeLight: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 }),
-  wall: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.98, metalness: 0.01 }),
-};
-
-function applyLivePaperMaterialColors() {
-  const base = new THREE.Color(resolvePaperColor(readLivePaperOptions(), "#d8d6ce"));
-  const darker = base.clone().offsetHSL(0, 0, -0.08);
-  const lighter = base.clone().offsetHSL(0, 0, 0.04);
-  materials.ground.color.copy(base);
-  materials.cube.color.copy(base);
-  materials.cubeDark.color.copy(darker);
-  materials.cubeLight.color.copy(lighter);
-  materials.wall.color.copy(base);
-}
-
-const sceneObjects = [];
-const cubeObjects = [];
-const wallMeshes = [];
-const wallOutlineMeshes = [];
 let animationFrameId = 0;
 let settledSeconds = 0;
 let freezeFrame = false;
@@ -288,243 +225,47 @@ let physicsStartedAt = performance.now();
 let simulationStartedAt = performance.now();
 let freezeTimeoutId = 0;
 const spawnTimeoutIds = [];
-let spawnedCount = 0;
-let spawnComplete = false;
-let wallsDebugVisible = false;
-const CUBE_COUNT = resolveCubeCount();
 if (RELEASE_MODE) {
   Seed.setFeatures({
     "Cube Count": CUBE_COUNT,
   });
 }
-const CONTAINER_SIZE = 4.8;
-const WALL_HEIGHT = 11;
-const WALL_THICKNESS = 0.8;
-const SPAWN_INSET = 2.05;
-const SPAWN_BASE_Y = 3.2;
-const SPAWN_Y_STEP = 0.2;
-const DROP_DELAY_MS = 110;
-// Release mode advances physics on a fixed step counter instead of wall-clock
-// time, so the settled layout depends only on the hash and not on frame rate,
-// timer jitter or how fast the device renders.
-const RELEASE_FIXED_STEP = 1 / 60;
-const RELEASE_SPAWN_INTERVAL_STEPS = Math.round(DROP_DELAY_MS / 1000 / RELEASE_FIXED_STEP);
 const RELEASE_MAX_STEPS_PER_FRAME = 12;
 const SIMULATION_TIME_LIMIT_SECONDS = 18;
-let releaseStepCount = 0;
 const VIEW_STORAGE_KEY = "camogli3d.defaultView";
 const FALLBACK_VIEW = {
   camera: { x: 11, y: 9.5, z: 13 },
   target: { x: 0, y: 1.5, z: 0.2 },
 };
-const SHADOW_PLANE_Y = 0;
-const FLOOR_HALF_SIZE = { x: 14, z: 14 };
-const CUBE_LOCAL_VERTICES = [
-  new THREE.Vector3(-0.5, -0.5, -0.5),
-  new THREE.Vector3(0.5, -0.5, -0.5),
-  new THREE.Vector3(0.5, 0.5, -0.5),
-  new THREE.Vector3(-0.5, 0.5, -0.5),
-  new THREE.Vector3(-0.5, -0.5, 0.5),
-  new THREE.Vector3(0.5, -0.5, 0.5),
-  new THREE.Vector3(0.5, 0.5, 0.5),
-  new THREE.Vector3(-0.5, 0.5, 0.5),
-];
-const CUBE_FACE_DEFS = [
-  { name: "front", indices: [4, 5, 6, 7], normal: new THREE.Vector3(0, 0, 1) },
-  { name: "back", indices: [1, 0, 3, 2], normal: new THREE.Vector3(0, 0, -1) },
-  { name: "right", indices: [5, 1, 2, 6], normal: new THREE.Vector3(1, 0, 0) },
-  { name: "left", indices: [0, 4, 7, 3], normal: new THREE.Vector3(-1, 0, 0) },
-  { name: "top", indices: [7, 6, 2, 3], normal: new THREE.Vector3(0, 1, 0) },
-  { name: "bottom", indices: [0, 1, 5, 4], normal: new THREE.Vector3(0, -1, 0) },
-];
-const CUBE_EDGE_PAIRS = [
-  [0, 1], [1, 2], [2, 3], [3, 0],
-  [4, 5], [5, 6], [6, 7], [7, 4],
-  [0, 4], [1, 5], [2, 6], [3, 7],
-];
 
 controls.addEventListener("change", () => {
-  renderer.render(scene, camera);
+  renderScene();
 });
 
-function disposeObject(object) {
-  scene.remove(object.mesh);
-  world.removeBody(object.body);
-  if (object.mesh.geometry) {
-    object.mesh.geometry.dispose();
-  }
-}
-
-function makeGround() {
-  const groundShape = new CANNON.Box(new CANNON.Vec3(FLOOR_HALF_SIZE.x, 0.5, FLOOR_HALF_SIZE.z));
-  const groundBody = new CANNON.Body({ mass: 0, material: new CANNON.Material("ground") });
-  groundBody.addShape(groundShape);
-  groundBody.position.set(0, -0.5, 0);
-  world.addBody(groundBody);
-
-  const groundMesh = new THREE.Mesh(new THREE.BoxGeometry(FLOOR_HALF_SIZE.x * 2, 1, FLOOR_HALF_SIZE.z * 2), materials.ground);
-  groundMesh.receiveShadow = true;
-  groundMesh.position.copy(groundBody.position);
-  scene.add(groundMesh);
-  sceneObjects.push({ body: groundBody, mesh: groundMesh });
-
-  const grid = new THREE.GridHelper(28, 28, 0xffffff, 0xffffff);
-  grid.position.y = 0.01;
-  grid.material.opacity = 0.05;
-  grid.material.transparent = true;
-  scene.add(grid);
-  sceneObjects.push({ body: null, mesh: grid });
-
-  return { groundBody, groundMesh };
-}
-
-function addStaticBox(size, position, material) {
-  const body = new CANNON.Body({ mass: 0, material: new CANNON.Material("wall") });
-  body.addShape(new CANNON.Box(new CANNON.Vec3(size.x / 2, size.y / 2, size.z / 2)));
-  body.position.set(position.x, position.y, position.z);
-  world.addBody(body);
-
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), material);
-  mesh.castShadow = false;
-  mesh.receiveShadow = true;
-  mesh.position.copy(body.position);
-  mesh.visible = false;
-  scene.add(mesh);
-  sceneObjects.push({ body, mesh });
-  wallMeshes.push(mesh);
-
-  const edgeGeom = new THREE.EdgesGeometry(new THREE.BoxGeometry(size.x, size.y, size.z));
-  const edgeMat = new THREE.LineBasicMaterial({ color: 0xf6d7a3, transparent: true, opacity: 0.65 });
-  const outline = new THREE.LineSegments(edgeGeom, edgeMat);
-  outline.position.copy(body.position);
-  outline.visible = false;
-  scene.add(outline);
-  sceneObjects.push({ body: null, mesh: outline });
-  wallOutlineMeshes.push(outline);
-}
-
-function setWallsVisible(visible) {
-  for (const mesh of wallMeshes) {
-    mesh.visible = visible;
-  }
-}
-
-function setWallDebugVisible(visible) {
-  wallsDebugVisible = visible;
-  setWallsVisible(false);
-  for (const outline of wallOutlineMeshes) {
-    outline.visible = visible;
-  }
+// Shows or hides the outlines of the box that catches the cubes.
+function setWallOutlinesVisible(visible) {
+  scene.setOutlinesVisible(visible);
   if (toggleWallsButton) {
     toggleWallsButton.textContent = visible ? "Hide outlines" : "Show outlines";
   }
-  renderer.render(scene, camera);
-}
-
-function makeContainerWalls() {
-  const half = CONTAINER_SIZE / 2;
-  const y = WALL_HEIGHT / 2;
-
-  addStaticBox(
-    { x: CONTAINER_SIZE + WALL_THICKNESS * 2, y: WALL_HEIGHT, z: WALL_THICKNESS },
-    { x: 0, y, z: half + WALL_THICKNESS / 2 },
-    materials.wall
-  );
-  addStaticBox(
-    { x: CONTAINER_SIZE + WALL_THICKNESS * 2, y: WALL_HEIGHT, z: WALL_THICKNESS },
-    { x: 0, y, z: -half - WALL_THICKNESS / 2 },
-    materials.wall
-  );
-  addStaticBox(
-    { x: WALL_THICKNESS, y: WALL_HEIGHT, z: CONTAINER_SIZE },
-    { x: half + WALL_THICKNESS / 2, y, z: 0 },
-    materials.wall
-  );
-  addStaticBox(
-    { x: WALL_THICKNESS, y: WALL_HEIGHT, z: CONTAINER_SIZE },
-    { x: -half - WALL_THICKNESS / 2, y, z: 0 },
-    materials.wall
-  );
-}
-
-function makeCube(index) {
-  const edge = 0.84 + ((index % 3) * 0.1);
-  const spawnHalf = Math.max(0.34, (CONTAINER_SIZE / 2) - SPAWN_INSET);
-  const ringAngle = index * 2.399963229728653;
-  const ringRadius = ((index % 5) / 4) * spawnHalf;
-  const body = new CANNON.Body({ mass: 1.4, material: new CANNON.Material("cube") });
-  body.addShape(new CANNON.Box(new CANNON.Vec3(edge / 2, edge / 2, edge / 2)));
-  body.position.set(
-    Math.cos(ringAngle) * ringRadius,
-    SPAWN_BASE_Y + index * SPAWN_Y_STEP,
-    Math.sin(ringAngle) * ringRadius
-  );
-  body.quaternion.setFromEuler(
-    (Math.random() - 0.5) * Math.PI * 0.05,
-    Math.random() * Math.PI * 2,
-    (Math.random() - 0.5) * Math.PI * 0.05
-  );
-  body.linearDamping = 0.34;
-  body.angularDamping = 0.48;
-  body.allowSleep = true;
-  body.sleepSpeedLimit = 0.18;
-  body.sleepTimeLimit = 0.55;
-  body.sleep();
-  body.wakeUp();
-  world.addBody(body);
-
-  const palette = [materials.cube, materials.cubeDark, materials.cubeLight];
-  const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(edge, edge, edge),
-    palette[index % palette.length]
-  );
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  scene.add(mesh);
-
-  cubeObjects.push({ body, mesh, edge });
-  sceneObjects.push({ body, mesh });
+  renderScene();
 }
 
 function buildScene() {
-  applyLivePaperMaterialColors();
+  scene.setPaperColor(readLiveBackground().color);
   window.clearTimeout(freezeTimeoutId);
   while (spawnTimeoutIds.length > 0) {
     window.clearTimeout(spawnTimeoutIds.pop());
   }
-  for (let i = 0; i < sceneObjects.length; i += 1) {
-    const object = sceneObjects[i];
-    scene.remove(object.mesh);
-    if (object.body) {
-      world.removeBody(object.body);
-    }
-    if (object.mesh.geometry) {
-      object.mesh.geometry.dispose();
-    }
-  }
-  sceneObjects.length = 0;
-  cubeObjects.length = 0;
-  wallMeshes.length = 0;
-  wallOutlineMeshes.length = 0;
-  spawnedCount = 0;
-  spawnComplete = false;
   pendingLayoutRestore = false;
   finalArtRendered = false;
 
-  makeGround();
-  makeContainerWalls();
-  setWallDebugVisible(false);
+  scene.build();
+  setWallOutlinesVisible(false);
 
-  releaseStepCount = 0;
+  // Release mode adds the cubes in Scene.stepFixed().
   for (let i = 0; i < CUBE_COUNT && !RELEASE_MODE; i += 1) {
-    const timeoutId = window.setTimeout(() => {
-      makeCube(i);
-      spawnedCount += 1;
-      if (spawnedCount >= CUBE_COUNT) {
-        spawnComplete = true;
-      }
-    }, i * DROP_DELAY_MS);
-    spawnTimeoutIds.push(timeoutId);
+    spawnTimeoutIds.push(window.setTimeout(() => scene.addNextCube(), i * DROP_DELAY_MS));
   }
 
   settledSeconds = 0;
@@ -534,11 +275,7 @@ function buildScene() {
   renderLivePaperOverlay();
   freezeTimeoutId = window.setTimeout(() => {
     if (!freezeFrame && !RELEASE_MODE) {
-      freezeFrame = true;
-      setWallsVisible(false);
-      updateStatus("Frozen frame", "Time limit reached; composition locked.");
-      renderer.render(scene, camera);
-      finalizeReleaseArtwork("time limit");
+      freezeScene("Time limit reached; composition locked.", "time limit");
     }
   }, SIMULATION_TIME_LIMIT_SECONDS * 1000);
   updateStatus("Running physics", `${CUBE_COUNT} cubes still moving.`);
@@ -549,54 +286,16 @@ function updateStatus(state, detail) {
   statusNode.innerHTML = `<strong>${state}</strong>${detail ? ` - ${detail}` : ""}`;
 }
 
-function syncBodies() {
-  for (const object of cubeObjects) {
-    object.mesh.position.copy(object.body.position);
-    object.mesh.quaternion.copy(object.body.quaternion);
-  }
-}
-
-function allCubesSleeping() {
-  if (!spawnComplete || cubeObjects.length < CUBE_COUNT) {
-    return false;
-  }
-  return cubeObjects.every((object) => {
-    const body = object.body;
-    const linearSpeed = body.velocity.lengthSquared();
-    const angularSpeed = body.angularVelocity.lengthSquared();
-    const lowMotion = linearSpeed < 0.025 && angularSpeed < 0.02;
-    return body.sleepState === CANNON.Body.SLEEPING || lowMotion;
-  });
-}
-
-function snapshotCurrentCubeLayout() {
-  return cubeObjects.map((object, index) => ({
-    index,
-    edge: object.edge,
-    position: {
-      x: object.body.position.x,
-      y: object.body.position.y,
-      z: object.body.position.z,
-    },
-    quaternion: {
-      x: object.body.quaternion.x,
-      y: object.body.quaternion.y,
-      z: object.body.quaternion.z,
-      w: object.body.quaternion.w,
-    },
-  }));
-}
-
 function saveSettledLayout() {
-  if (cubeObjects.length < CUBE_COUNT) {
-    updateStatus("Save blocked", `Wait for full spawn (${cubeObjects.length}/${CUBE_COUNT}).`);
+  if (!scene.isComplete) {
+    updateStatus("Save blocked", `Wait for full spawn (${scene.cubes.length}/${CUBE_COUNT}).`);
     return;
   }
   try {
     const payload = {
       savedAt: new Date().toISOString(),
       view: getCurrentView(),
-      cubes: snapshotCurrentCubeLayout(),
+      cubes: scene.cubeLayout(),
     };
     window.localStorage.setItem(SCENE_LAYOUT_STORAGE_KEY, JSON.stringify(payload));
     updateStatus("Layout saved", `${payload.cubes.length} cubes stored for restore.`);
@@ -606,34 +305,15 @@ function saveSettledLayout() {
 }
 
 function applySettledLayout(layoutPayload) {
-  if (!layoutPayload?.cubes || cubeObjects.length < CUBE_COUNT) {
+  if (!scene.applyCubeLayout(layoutPayload?.cubes)) {
     return false;
-  }
-  const cubes = layoutPayload.cubes;
-  if (!Array.isArray(cubes) || cubes.length !== cubeObjects.length) {
-    return false;
-  }
-  for (let i = 0; i < cubeObjects.length; i += 1) {
-    const object = cubeObjects[i];
-    const saved = cubes[i];
-    if (!saved?.position || !saved?.quaternion) {
-      return false;
-    }
-    object.body.position.set(saved.position.x, saved.position.y, saved.position.z);
-    object.body.quaternion.set(saved.quaternion.x, saved.quaternion.y, saved.quaternion.z, saved.quaternion.w);
-    object.body.velocity.set(0, 0, 0);
-    object.body.angularVelocity.set(0, 0, 0);
-    object.body.sleep();
-    object.mesh.position.copy(object.body.position);
-    object.mesh.quaternion.copy(object.body.quaternion);
   }
   if (layoutPayload.view) {
     applyView(layoutPayload.view);
   }
   settledSeconds = 2;
   freezeFrame = true;
-  setWallDebugVisible(false);
-  renderer.render(scene, camera);
+  setWallOutlinesVisible(false);
   return true;
 }
 
@@ -649,7 +329,7 @@ function restoreSettledLayout() {
     updateStatus("No saved layout", "Save a settled layout first.");
     return;
   }
-  if (cubeObjects.length < CUBE_COUNT || !spawnComplete) {
+  if (!scene.isComplete) {
     pendingLayoutRestore = true;
     updateStatus("Restore queued", "Will apply layout once all cubes are spawned.");
     return;
@@ -661,170 +341,6 @@ function restoreSettledLayout() {
   } else {
     updateStatus("Restore failed", "Saved layout is incompatible with current scene.");
   }
-}
-
-function stepPhysics(deltaSeconds) {
-  world.step(1 / 60, deltaSeconds, 3);
-  syncBodies();
-}
-
-// One deterministic simulation tick: release the cubes that are due at this
-// step, then advance the world by exactly one fixed step.
-function stepReleasePhysics() {
-  while (spawnedCount < CUBE_COUNT && releaseStepCount >= spawnedCount * RELEASE_SPAWN_INTERVAL_STEPS) {
-    makeCube(spawnedCount);
-    spawnedCount += 1;
-  }
-  spawnComplete = spawnedCount >= CUBE_COUNT;
-  world.step(RELEASE_FIXED_STEP);
-  syncBodies();
-  releaseStepCount += 1;
-}
-
-function projectWorldToSvg(point, width, height) {
-  const ndc = point.clone().project(camera);
-  return {
-    x: (ndc.x * 0.5 + 0.5) * width,
-    y: (-ndc.y * 0.5 + 0.5) * height,
-    z: ndc.z,
-  };
-}
-
-function isFiniteScreenPoint(point) {
-  return Number.isFinite(point?.x) && Number.isFinite(point?.y);
-}
-
-function sanitizeScreenPolygon(screenPoints) {
-  if (!Array.isArray(screenPoints)) {
-    return null;
-  }
-
-  const sanitized = [];
-  for (const point of screenPoints) {
-    if (!isFiniteScreenPoint(point)) {
-      continue;
-    }
-
-    const previous = sanitized[sanitized.length - 1];
-    if (previous && Math.abs(previous.x - point.x) < 0.001 && Math.abs(previous.y - point.y) < 0.001) {
-      continue;
-    }
-
-    sanitized.push({ x: point.x, y: point.y });
-  }
-
-  while (sanitized.length >= 2) {
-    const first = sanitized[0];
-    const last = sanitized[sanitized.length - 1];
-    if (Math.abs(first.x - last.x) >= 0.001 || Math.abs(first.y - last.y) >= 0.001) {
-      break;
-    }
-    sanitized.pop();
-  }
-
-  if (sanitized.length < 3 || polygonArea(sanitized) < 0.5) {
-    return null;
-  }
-
-  return sanitized;
-}
-
-function averagePoint(points) {
-  const result = new THREE.Vector3();
-  for (const point of points) {
-    result.add(point);
-  }
-  return result.multiplyScalar(1 / points.length);
-}
-
-function hasClearSightToPoint(targetPoint, mesh, meshes) {
-  const cameraPos = camera.position.clone();
-  const direction = targetPoint.clone().sub(cameraPos);
-  const distance = direction.length();
-  if (distance < 0.0001) {
-    return false;
-  }
-  const raycaster = new THREE.Raycaster(cameraPos, direction.normalize(), 0.001, Math.max(0.001, distance - 0.003));
-  const hits = raycaster.intersectObjects(meshes, false);
-  return hits.length === 0 || hits[0].object === mesh;
-}
-
-function buildFaceSamplePoints(worldFace, faceCenter) {
-  const samples = [faceCenter.clone()];
-
-  // Pull corner and edge samples slightly toward the center so rays do not fail on exact edges.
-  for (let i = 0; i < worldFace.length; i += 1) {
-    const a = worldFace[i];
-    const b = worldFace[(i + 1) % worldFace.length];
-    const cornerSample = a.clone().lerp(faceCenter, 0.16);
-    const edgeMid = a.clone().add(b).multiplyScalar(0.5).lerp(faceCenter, 0.12);
-    samples.push(cornerSample, edgeMid);
-  }
-
-  return samples;
-}
-
-function isFaceVisibleFromCamera(worldFace, faceCenter, mesh, meshes) {
-  const samples = buildFaceSamplePoints(worldFace, faceCenter);
-  for (const sample of samples) {
-    if (hasClearSightToPoint(sample, mesh, meshes)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function sampleLightVisibility(point, lightPosition, mesh, meshes, normal) {
-  const bias = normal.clone().multiplyScalar(0.012);
-  const origin = point.clone().add(bias);
-  const toLight = lightPosition.clone().sub(origin);
-  const maxDistance = toLight.length();
-  if (maxDistance < 0.0001) {
-    return 1;
-  }
-
-  const raycaster = new THREE.Raycaster(origin, toLight.normalize(), 0.001, Math.max(0.001, maxDistance - 0.004));
-  const hits = raycaster.intersectObjects(meshes, false);
-  if (hits.length === 0) return 1;
-
-  for (const hit of hits) {
-    // Ignore near-self intersections caused by sampling from the receiver face itself.
-    if (hit.object === mesh && hit.distance < 0.04) {
-      continue;
-    }
-    if (hit.object === mesh) {
-      return 1;
-    }
-    return 0;
-  }
-
-  return 1;
-}
-
-function faceLightVisibility(worldFace, faceCenter, worldNormal, mesh, meshes, lightPosition) {
-  const samples = buildFaceSamplePoints(worldFace, faceCenter);
-  let visibleCount = 0;
-  for (const sample of samples) {
-    visibleCount += sampleLightVisibility(sample, lightPosition, mesh, meshes, worldNormal);
-  }
-  return visibleCount / samples.length;
-}
-
-function computeFaceBrightness(worldNormal, faceCenter, lightVisibilities) {
-  const n = worldNormal.clone().normalize();
-  const keyDir = keyLight.position.clone().sub(faceCenter).normalize();
-  const fillDir = fillLight.position.clone().sub(faceCenter).normalize();
-  const rimDir = rimLight.position.clone().sub(faceCenter).normalize();
-  const keyVisibility = lightVisibilities?.key ?? 1;
-  const fillVisibility = lightVisibilities?.fill ?? 1;
-  const rimVisibility = lightVisibilities?.rim ?? 1;
-
-  const ambientTerm = 0.15 * ambient.intensity;
-  const keyTerm = Math.max(0, n.dot(keyDir)) * keyLight.intensity * 0.62 * keyVisibility;
-  const fillTerm = Math.max(0, n.dot(fillDir)) * fillLight.intensity * 0.72 * fillVisibility;
-  const rimTerm = Math.max(0, n.dot(rimDir)) * rimLight.intensity * 0.56 * rimVisibility;
-
-  return clamp01((ambientTerm + keyTerm + fillTerm + rimTerm) / 2.75);
 }
 
 function readExportBrightnessProfileFromStorage() {
@@ -964,31 +480,6 @@ function selectedShadowStyle() {
     return "color";
   }
   return DEFAULT_LOOK.shadowStyle === "color" ? "dark" : DEFAULT_LOOK.shadowStyle;
-}
-
-// Turns the scene data into the drawing that Artwork expects: every visible
-// piece of a side and every drop shadow is an Area.
-function buildLabSceneFromExportData(exportData) {
-  if (!exportData || !Array.isArray(exportData.faces)) {
-    return null;
-  }
-  const faces = [];
-  for (const face of exportData.faces) {
-    const polygons = Array.isArray(face.clippedScreenPolygons) ? face.clippedScreenPolygons : [];
-    for (const polygon of polygons) {
-      const sanitized = sanitizeScreenPolygon(polygon);
-      if (!sanitized || sanitized.length < 3) {
-        continue;
-      }
-      faces.push(Area.side({ ...face, polygon: sanitized }, faces.length));
-    }
-  }
-  return {
-    faces,
-    shadows: (exportData.shadows || []).map((shadow, index) => Area.shadow(shadow, index)),
-    width: Number(exportData.width || 1200),
-    height: Number(exportData.height || 900),
-  };
 }
 
 function buildLabStudioState(parsedScene) {
@@ -1175,9 +666,9 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
       cw = Math.round(ch * CANVAS_ASPECT);
     }
     renderer.setSize(cw, ch);
-    camera.aspect = CANVAS_ASPECT;
-    camera.updateProjectionMatrix();
-    renderer.render(scene, camera);
+    scene.camera.aspect = CANVAS_ASPECT;
+    scene.camera.updateProjectionMatrix();
+    renderScene();
   }
 
   function switchToView(view) {
@@ -2562,9 +2053,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     const shadowNote = noShadows ? " — shadows hidden" : "";
     updateStatus("Hatch lab", `Loaded ${initialParsedScene.faces.length} faces from latest export${shadowNote}.`);
   } else {
-    const fallbackScene = window.lastCamogliSvgExport
-      ? buildLabSceneFromExportData(window.lastCamogliSvgExport)
-      : null;
+    const fallbackScene = window.lastCamogliDrawing;
     if (fallbackScene?.faces?.length) {
       const sceneToLoad = noShadows ? { ...fallbackScene, shadows: [] } : fallbackScene;
       loadParsedScene(sceneToLoad);
@@ -2581,379 +2070,11 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   return { toSvg: () => currentSketchSvg() };
 }
 
-function getPolygonClipping() {
-  return window.polygonClipping || null;
-}
-
-function screenPointsToPcPolygon(screenPoints) {
-  const sanitized = sanitizeScreenPolygon(screenPoints);
-  if (!sanitized) {
-    return null;
-  }
-  return [
-    [
-      sanitized.map((point) => [point.x, point.y]),
-    ],
-  ];
-}
-
-function pcRingToScreenPoints(ring) {
-  return ring.map((point) => ({ x: point[0], y: point[1] }));
-}
-
-function polygonArea(points) {
-  let sum = 0;
-  for (let i = 0; i < points.length; i += 1) {
-    const a = points[i];
-    const b = points[(i + 1) % points.length];
-    sum += a.x * b.y - b.x * a.y;
-  }
-  return Math.abs(sum) * 0.5;
-}
-
-function multiPolygonToScreenPolygons(multiPolygon) {
-  const polygons = [];
-  if (!Array.isArray(multiPolygon)) {
-    return polygons;
-  }
-
-  for (const polygon of multiPolygon) {
-    if (!Array.isArray(polygon) || polygon.length === 0) {
-      continue;
-    }
-    const outer = polygon[0];
-    if (!Array.isArray(outer) || outer.length < 3) {
-      continue;
-    }
-    const screenPoly = sanitizeScreenPolygon(pcRingToScreenPoints(outer));
-    if (!screenPoly || polygonArea(screenPoly) < 4) {
-      continue;
-    }
-    polygons.push(screenPoly);
-  }
-
-  return polygons;
-}
-
-function safePolygonOp(polygonClipping, operation, ...args) {
-  try {
-    return polygonClipping[operation](...args);
-  } catch {
-    return null;
-  }
-}
-
-function clipFacesByScreenOcclusion(faces) {
-  const polygonClipping = getPolygonClipping();
-  if (!polygonClipping || faces.length === 0) {
-    return faces
-      .map((face) => {
-        const polygon = sanitizeScreenPolygon(face.screenPoints);
-        return polygon ? { ...face, clippedScreenPolygons: [polygon] } : null;
-      })
-      .filter(Boolean);
-  }
-
-  const nearToFar = faces.slice().sort((a, b) => a.depth - b.depth);
-  const clippedFaces = [];
-  let occlusion = null;
-
-  for (const face of nearToFar) {
-    const facePolygon = screenPointsToPcPolygon(face.screenPoints);
-    if (!facePolygon) {
-      continue;
-    }
-    let visiblePart = facePolygon;
-    if (occlusion) {
-      visiblePart = safePolygonOp(polygonClipping, "difference", facePolygon, occlusion);
-      if (!visiblePart) {
-        clippedFaces.push({
-          ...face,
-          clippedScreenPolygons: [sanitizeScreenPolygon(face.screenPoints)].filter(Boolean),
-        });
-        occlusion = safePolygonOp(polygonClipping, "union", occlusion, facePolygon) || occlusion;
-        continue;
-      }
-    }
-
-    const clippedScreenPolygons = multiPolygonToScreenPolygons(visiblePart);
-    if (clippedScreenPolygons.length > 0) {
-      clippedFaces.push({
-        ...face,
-        clippedScreenPolygons,
-      });
-    }
-
-    occlusion = occlusion ? (safePolygonOp(polygonClipping, "union", occlusion, facePolygon) || occlusion) : facePolygon;
-  }
-
-  clippedFaces.sort((a, b) => b.depth - a.depth);
-  const minimumExpected = Math.max(6, Math.floor(faces.length * 0.4));
-  if (clippedFaces.length < minimumExpected) {
-    return faces.map((face) => ({ ...face, clippedScreenPolygons: [face.screenPoints] }));
-  }
-  return clippedFaces;
-}
-
-// --- Drop shadows from the scene light ---
-//
-// A drop shadow is the part of a receiving surface (the floor or one side of a
-// cube) that other cubes hide from the key light. It is computed exactly:
-// every casting cube is projected along the light onto the plane of the
-// receiver. A cube is convex, so its shadow is the convex hull of the projected
-// corners. The rest is polygon clipping, first in the 2D coordinates of the
-// receiver's plane, then on the drawing.
-
-// Heights above a receiver plane below this count as contact, in world units.
-const SHADOW_CONTACT_EPSILON = 1e-3;
-// Surfaces that the light only grazes (sine of the angle) count as shaded.
-const SHADOW_GRAZING_LIMIT = 1e-3;
-const SHADOW_MIN_AREA_PX = 4;
-
-function keyLightDirection() {
-  // The key light is directional: all its rays run parallel to this vector.
-  const lightPosition = keyLight.getWorldPosition(new THREE.Vector3());
-  return keyLight.target.getWorldPosition(new THREE.Vector3()).sub(lightPosition).normalize();
-}
-
-// Convex hull of 2D points (monotone chain).
-function convexHull2D(points) {
-  const sorted = points.slice().sort((a, b) => (a.x === b.x ? a.y - b.y : a.x - b.x));
-  const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-  const halfHull = (ordered) => {
-    const half = [];
-    for (const point of ordered) {
-      while (half.length >= 2 && cross(half[half.length - 2], half[half.length - 1], point) <= 0) {
-        half.pop();
-      }
-      half.push(point);
-    }
-    half.pop();
-    return half;
-  };
-  return halfHull(sorted).concat(halfHull(sorted.reverse()));
-}
-
-// A receiver is a flat convex surface with its own 2D coordinate system.
-function buildShadowReceiver(target, worldPoints, normal) {
-  const origin = worldPoints[0];
-  const axisU = worldPoints[1].clone().sub(origin).normalize();
-  const axisV = normal.clone().cross(axisU);
-  const toPlane = (point) => {
-    const offset = point.clone().sub(origin);
-    return { x: offset.dot(axisU), y: offset.dot(axisV) };
-  };
-  return {
-    target,
-    normal,
-    heightOf: (point) => point.clone().sub(origin).dot(normal),
-    toPlane,
-    toWorld: ([u, v]) => origin.clone().addScaledVector(axisU, u).addScaledVector(axisV, v),
-    outline: worldPoints.map(toPlane),
-  };
-}
-
-function buildFloorShadowReceiver() {
-  const { x, z } = FLOOR_HALF_SIZE;
-  const corners = [[-x, -z], [-x, z], [x, z], [x, -z]].map(([cornerX, cornerZ]) => new THREE.Vector3(cornerX, SHADOW_PLANE_Y, cornerZ));
-  return buildShadowReceiver({ kind: "floor" }, corners, new THREE.Vector3(0, 1, 0));
-}
-
-function buildFaceShadowReceiver(face) {
-  const [a, b, c, d] = face.worldPoints.map((point) => new THREE.Vector3(point.x, point.y, point.z));
-  const normal = b.clone().sub(a).cross(d.clone().sub(a)).normalize();
-  return buildShadowReceiver({ kind: "cube", cubeIndex: face.cubeIndex, faceName: face.faceName }, [a, b, c, d], normal);
-}
-
-// Shadow of one cube on the receiver's infinite plane, or null if the cube does
-// not rise above that plane. Only the part of the cube on the lit side casts a
-// shadow, so edges that pass through the plane are cut there.
-function projectCubeShadow(vertices, receiver, lightDirection) {
-  const heights = vertices.map((vertex) => receiver.heightOf(vertex));
-  if (Math.max(...heights) < SHADOW_CONTACT_EPSILON) {
-    return null;
-  }
-
-  const descent = -lightDirection.dot(receiver.normal);
-  const points = [];
-  vertices.forEach((vertex, index) => {
-    if (heights[index] >= 0) {
-      points.push(vertex.clone().addScaledVector(lightDirection, heights[index] / descent));
-    }
-  });
-  for (const [a, b] of CUBE_EDGE_PAIRS) {
-    if ((heights[a] < 0) !== (heights[b] < 0)) {
-      points.push(vertices[a].clone().lerp(vertices[b], heights[a] / (heights[a] - heights[b])));
-    }
-  }
-
-  const hull = convexHull2D(points.map(receiver.toPlane));
-  return hull.length >= 3 ? hull : null;
-}
-
-// polygon-clipping throws on corners that almost coincide, which touching cubes
-// produce often. Snapping the corners to a grid resolves that; a coarser grid is
-// tried only if a finer one fails.
-const CLIP_GRID_SIZES = [1e-6, 1e-5, 1e-4, 1e-3, 1e-2];
-
-function clipPolygons(operation, ...multiPolygons) {
-  let lastError = null;
-  for (const grid of CLIP_GRID_SIZES) {
-    const snapped = multiPolygons.map((multiPolygon) => multiPolygon.map((polygon) => polygon.map((ring) => (
-      ring.map(([x, y]) => [Math.round(x / grid) * grid, Math.round(y / grid) * grid])
-    ))));
-    try {
-      return getPolygonClipping()[operation](...snapped);
-    } catch (error) {
-      lastError = error;
-    }
-  }
-  throw new Error(`Drop shadow ${operation} failed: ${lastError.message}`);
-}
-
-function pointsToPcPolygon(points) {
-  return [[points.map((point) => [point.x, point.y])]];
-}
-
-// All shadows on one receiver, merged and clipped to its outline, in plane
-// coordinates. Merging keeps overlapping shadows from being hatched twice.
-function buildReceiverShadow(receiver, cubes, lightDirection) {
-  if (-lightDirection.dot(receiver.normal) < SHADOW_GRAZING_LIMIT) {
-    return [];
-  }
-  const hulls = [];
-  for (const cube of cubes) {
-    // A cube is convex and never casts a shadow on its own lit sides.
-    if (cube.cubeIndex === receiver.target.cubeIndex) {
-      continue;
-    }
-    const hull = projectCubeShadow(cube.vertices, receiver, lightDirection);
-    if (hull) {
-      hulls.push(pointsToPcPolygon(hull));
-    }
-  }
-  if (hulls.length === 0) {
-    return [];
-  }
-  return clipPolygons("intersection", pointsToPcPolygon(receiver.outline), clipPolygons("union", ...hulls));
-}
-
-// Drops slivers and returns plain areas: { target, polygon, holes }.
-function multiPolygonToShadowAreas(multiPolygon, target) {
-  const areas = [];
-  for (const [outer, ...inner] of multiPolygon) {
-    const polygon = sanitizeScreenPolygon(pcRingToScreenPoints(outer));
-    if (!polygon || polygonArea(polygon) < SHADOW_MIN_AREA_PX) {
-      continue;
-    }
-    const holes = inner.map((ring) => sanitizeScreenPolygon(pcRingToScreenPoints(ring))).filter(Boolean);
-    areas.push({ target, polygon, holes });
-  }
-  return areas;
-}
-
-// Visible drop shadows of the current scene in drawing coordinates. `faces` are
-// the visible cube sides from clipFacesByScreenOcclusion.
-function buildSceneShadows(width, height, faces) {
-  if (!getPolygonClipping()) {
-    throw new Error("Drop shadows need polygon-clipping.umd.min.js, which is not loaded.");
-  }
-  const lightDirection = keyLightDirection();
-  const cubes = cubeObjects.map((cube, cubeIndex) => ({ cubeIndex, vertices: cubeWorldVertices(cube) }));
-  // Straight lines stay straight in the camera projection, so corners suffice.
-  const toDrawing = (receiver, multiPolygon) => multiPolygon.map((polygon) => polygon.map((ring) => ring.map((point) => {
-    const { x, y } = projectWorldToSvg(receiver.toWorld(point), width, height);
-    return [x, y];
-  })));
-
-  const shadows = [];
-  const floor = buildFloorShadowReceiver();
-  const floorShadow = buildReceiverShadow(floor, cubes, lightDirection);
-  if (floorShadow.length > 0) {
-    const silhouettes = cubes.map(({ vertices }) => pointsToPcPolygon(convexHull2D(vertices.map((vertex) => projectWorldToSvg(vertex, width, height)))));
-    const visible = clipPolygons("difference", toDrawing(floor, floorShadow), ...silhouettes);
-    shadows.push(...multiPolygonToShadowAreas(visible, floor.target));
-  }
-
-  for (const face of faces) {
-    const receiver = buildFaceShadowReceiver(face);
-    const faceShadow = buildReceiverShadow(receiver, cubes, lightDirection);
-    if (faceShadow.length === 0) {
-      continue;
-    }
-    const drawnShadow = toDrawing(receiver, faceShadow);
-    for (const polygon of face.clippedScreenPolygons) {
-      const visible = clipPolygons("intersection", drawnShadow, pointsToPcPolygon(polygon));
-      shadows.push(...multiPolygonToShadowAreas(visible, receiver.target));
-    }
-  }
-  return shadows;
-}
-
-function cubeWorldVertices(cube) {
-  const { mesh, edge } = cube;
-  return CUBE_LOCAL_VERTICES.map((vertex) => (
-    vertex.clone().multiplyScalar(edge).applyQuaternion(mesh.quaternion).add(mesh.position)
-  ));
-}
-
-function buildVisibleFaceData(width, height) {
-  const meshes = cubeObjects.map((cube) => cube.mesh);
-  const faces = [];
-
-  for (let cubeIndex = 0; cubeIndex < cubeObjects.length; cubeIndex += 1) {
-    const cube = cubeObjects[cubeIndex];
-    const vertices = cubeWorldVertices(cube);
-
-    for (const faceDef of CUBE_FACE_DEFS) {
-      const worldFace = faceDef.indices.map((index) => vertices[index]);
-      const faceCenter = averagePoint(worldFace);
-      const worldNormal = faceDef.normal.clone().applyQuaternion(cube.mesh.quaternion).normalize();
-      const cameraVector = camera.position.clone().sub(faceCenter);
-
-      if (worldNormal.dot(cameraVector) <= 0) {
-        continue;
-      }
-
-      if (!isFaceVisibleFromCamera(worldFace, faceCenter, cube.mesh, meshes)) {
-        continue;
-      }
-
-      const screenPoints = worldFace.map((point) => projectWorldToSvg(point, width, height));
-      const facePolygon = sanitizeScreenPolygon(screenPoints);
-      if (!facePolygon) {
-        continue;
-      }
-      const lightVisibilities = {
-        key: faceLightVisibility(worldFace, faceCenter, worldNormal, cube.mesh, meshes, keyLight.position),
-        fill: faceLightVisibility(worldFace, faceCenter, worldNormal, cube.mesh, meshes, fillLight.position),
-        rim: faceLightVisibility(worldFace, faceCenter, worldNormal, cube.mesh, meshes, rimLight.position),
-      };
-      const brightness = computeFaceBrightness(worldNormal, faceCenter, lightVisibilities);
-      const shadowStrength = clamp01(1 - (lightVisibilities.key * 0.82 + lightVisibilities.fill * 0.12 + lightVisibilities.rim * 0.06));
-
-      faces.push({
-        cubeIndex,
-        faceName: faceDef.name,
-        brightness,
-        shadowStrength,
-        lightVisibilities,
-        worldPoints: worldFace.map((point) => ({ x: point.x, y: point.y, z: point.z })),
-        screenPoints: facePolygon,
-        depth: faceCenter.distanceToSquared(camera.position),
-      });
-    }
-  }
-
-  faces.sort((a, b) => b.depth - a.depth);
-  return faces;
-}
-
 const PAPER_BG_PRESET_STORAGE_KEY = "paperBackgroundDebugPreset.v1";
 
 // Paper of the live 3D view: the standard, or the preset saved in the paper lab.
-function readLivePaperOptions() {
-  return { ...STANDARD_PAPER, ...readPaperBackgroundPresetFromStorage() };
+function readLiveBackground() {
+  return new Background(readPaperBackgroundPresetFromStorage() || {});
 }
 
 function readPaperBackgroundPresetFromStorage() {
@@ -2970,14 +2091,13 @@ function readPaperBackgroundPresetFromStorage() {
   }
 }
 
-// The current view as data: visible sides and drop shadows in drawing coordinates.
-function captureSceneData() {
+function captureDrawing() {
   const { width, height } = getExportFrameSize();
-  renderer.render(scene, camera);
-  const rawFaces = buildVisibleFaceData(width, height);
-  const faces = clipFacesByScreenOcclusion(rawFaces);
-  const shadows = buildSceneShadows(width, height, faces);
-  return { camera: getCurrentView(), width, height, rawFaces, faces, shadows };
+  return scene.capture(width, height);
+}
+
+function describeDrawing({ faces, shadows }) {
+  return `${faces.length} visible pieces of cube sides and ${shadows.length} drop shadows`;
 }
 
 function downloadTextAsFile(text, filename, mimeType) {
@@ -2999,10 +2119,10 @@ function finalizeReleaseArtwork(reason = "settled") {
     return;
   }
   try {
-    const data = captureSceneData();
-    const svg = new Artwork(DEFAULT_LOOK).toSvg(buildLabSceneFromExportData(data));
+    const drawing = captureDrawing();
+    const svg = new Artwork(DEFAULT_LOOK).toSvg(drawing);
     window.lastCamogliSvgMarkup = svg;
-    window.lastCamogliSvgExport = data;
+    window.lastCamogliDrawing = drawing;
 
     if (container) {
       const host = document.createElement("div");
@@ -3024,7 +2144,7 @@ function finalizeReleaseArtwork(reason = "settled") {
     }
 
     if (statusNode) {
-      statusNode.innerHTML = `<strong>Final artwork ready</strong> - ${reason}; ${data.faces.length} faces, ${data.shadows.length} shadows.`;
+      statusNode.innerHTML = `<strong>Final artwork ready</strong> - ${reason}; ${describeDrawing(drawing)}.`;
     }
 
     Seed.renderPreview();
@@ -3038,13 +2158,13 @@ function finalizeReleaseArtwork(reason = "settled") {
 }
 
 // Runs an export of the current view and reports a failure in the status line.
-function runSceneExport(exportData) {
+function runSceneExport(exportDrawing) {
   try {
-    if (cubeObjects.length < CUBE_COUNT) {
-      updateStatus("Export blocked", `Wait for full spawn (${cubeObjects.length}/${CUBE_COUNT}).`);
+    if (!scene.isComplete) {
+      updateStatus("Export blocked", `Wait for full spawn (${scene.cubes.length}/${CUBE_COUNT}).`);
       return;
     }
-    exportData(captureSceneData());
+    exportDrawing(captureDrawing());
   } catch (error) {
     console.error("SVG export failed", error);
     const detail = error instanceof Error ? error.message : String(error);
@@ -3052,11 +2172,10 @@ function runSceneExport(exportData) {
   }
 }
 
-// Draws the captured scene and, in the studio, opens it in the "Sketch" tab.
+// Draws the captured view and, in the studio, opens it in the "Sketch" tab.
 // The returned SVG is the same as from "Download SVG" there.
-function drawSceneData(data, noShadows = false) {
-  const drawing = buildLabSceneFromExportData(data);
-  window.lastCamogliSvgExport = data;
+function drawAndOpen(drawing, noShadows = false) {
+  window.lastCamogliDrawing = drawing;
   const svg = RELEASE_MODE
     ? new Artwork(DEFAULT_LOOK).toSvg(noShadows ? { ...drawing, shadows: [] } : drawing)
     : initSvgHatchingLab(drawing, noShadows).toSvg();
@@ -3069,29 +2188,29 @@ function exportFilename(prefix) {
 }
 
 function exportSceneToSvg() {
-  runSceneExport((data) => {
-    downloadTextAsFile(drawSceneData(data), exportFilename("camogli-cubes"), "image/svg+xml;charset=utf-8");
-    updateStatus("SVG exported", `${data.faces.length} visible faces and ${data.shadows.length} drop shadows.`);
+  runSceneExport((drawing) => {
+    downloadTextAsFile(drawAndOpen(drawing), exportFilename("camogli-cubes"), "image/svg+xml;charset=utf-8");
+    updateStatus("SVG exported", `${describeDrawing(drawing)}.`);
   });
 }
 
 function exportSceneToSvgNoShadows() {
-  runSceneExport((data) => {
-    drawSceneData(data, true);
-    updateStatus("Studio opened (no shadows)", `${data.faces.length} visible faces, shadows hidden.`);
+  runSceneExport((drawing) => {
+    drawAndOpen(drawing, true);
+    updateStatus("Studio opened (no shadows)", `${drawing.faces.length} visible pieces of cube sides, shadows hidden.`);
   });
 }
 
 function exportGrayscaleSceneToSvg() {
-  runSceneExport((data) => {
+  runSceneExport((drawing) => {
     const artwork = new Artwork({ ...DEFAULT_LOOK, faceStyle: "flat", shadowStyle: selectedShadowStyle() });
-    downloadTextAsFile(artwork.toSvg(buildLabSceneFromExportData(data)), exportFilename("camogli-cubes-grayscale"), "image/svg+xml;charset=utf-8");
-    updateStatus("SVG exported", `${data.faces.length} visible faces and ${data.shadows.length} drop shadows.`);
+    downloadTextAsFile(artwork.toSvg(drawing), exportFilename("camogli-cubes-grayscale"), "image/svg+xml;charset=utf-8");
+    updateStatus("SVG exported", `${describeDrawing(drawing)}.`);
   });
 }
 
 function applyView(view) {
-  camera.position.set(view.camera.x, view.camera.y, view.camera.z);
+  scene.camera.position.set(view.camera.x, view.camera.y, view.camera.z);
   controls.target.set(view.target.x, view.target.y, view.target.z);
   controls.update();
 }
@@ -3099,9 +2218,9 @@ function applyView(view) {
 function getCurrentView() {
   return {
     camera: {
-      x: camera.position.x,
-      y: camera.position.y,
-      z: camera.position.z,
+      x: scene.camera.position.x,
+      y: scene.camera.position.y,
+      z: scene.camera.position.z,
     },
     target: {
       x: controls.target.x,
@@ -3141,12 +2260,11 @@ function saveCurrentViewAsDefault() {
   }
 }
 
-// Freezes the release composition and renders the final SVG.
-function freezeRelease(statusDetail, reason) {
+// Locks the composition. In release mode this renders the final SVG.
+function freezeScene(statusDetail, reason) {
   freezeFrame = true;
-  setWallDebugVisible(false);
+  setWallOutlinesVisible(false);
   updateStatus("Frozen frame", statusDetail);
-  renderer.render(scene, camera);
   finalizeReleaseArtwork(reason);
 }
 
@@ -3157,30 +2275,30 @@ function freezeRelease(statusDetail, reason) {
 // same however the steps are spread over frames.
 function animateRelease(now) {
   const elapsedMs = Math.max(0, now - physicsStartedAt);
-  const stepsDue = Math.min(RELEASE_MAX_STEPS_PER_FRAME, Math.max(1, Math.floor(elapsedMs / 1000 / RELEASE_FIXED_STEP)));
-  physicsStartedAt = stepsDue === RELEASE_MAX_STEPS_PER_FRAME ? now : physicsStartedAt + stepsDue * RELEASE_FIXED_STEP * 1000;
+  const stepsDue = Math.min(RELEASE_MAX_STEPS_PER_FRAME, Math.max(1, Math.floor(elapsedMs / 1000 / FIXED_STEP_SECONDS)));
+  physicsStartedAt = stepsDue === RELEASE_MAX_STEPS_PER_FRAME ? now : physicsStartedAt + stepsDue * FIXED_STEP_SECONDS * 1000;
 
   for (let i = 0; i < stepsDue; i += 1) {
-    stepReleasePhysics();
-    settledSeconds = allCubesSleeping() ? settledSeconds + RELEASE_FIXED_STEP : 0;
+    scene.stepFixed();
+    settledSeconds = scene.isSettled ? settledSeconds + FIXED_STEP_SECONDS : 0;
     if (settledSeconds > 1.1) {
-      freezeRelease("All cubes have settled.", "settled");
+      freezeScene("All cubes have settled.", "settled");
       return;
     }
-    if (releaseStepCount * RELEASE_FIXED_STEP > SIMULATION_TIME_LIMIT_SECONDS) {
-      freezeRelease("Time limit reached; composition locked.", "time limit");
+    if (scene.elapsedSeconds > SIMULATION_TIME_LIMIT_SECONDS) {
+      freezeScene("Time limit reached; composition locked.", "time limit");
       return;
     }
   }
 
-  renderer.render(scene, camera);
-  updateStatus(spawnComplete ? "Running physics" : "Spawning", `${spawnedCount}/${CUBE_COUNT} cubes released.`);
+  renderScene();
+  updateStatus(scene.isComplete ? "Running physics" : "Spawning", `${scene.cubes.length}/${CUBE_COUNT} cubes released.`);
   animationFrameId = window.requestAnimationFrame(animate);
 }
 
 function animate(now) {
   if (freezeFrame) {
-    renderer.render(scene, camera);
+    renderScene();
     return;
   }
   if (RELEASE_MODE) {
@@ -3190,11 +2308,11 @@ function animate(now) {
 
   const deltaSeconds = Math.min((now - physicsStartedAt) / 1000, 1 / 30);
   physicsStartedAt = now;
-  stepPhysics(deltaSeconds);
+  scene.step(deltaSeconds);
   controls.update();
-  renderer.render(scene, camera);
+  renderScene();
 
-  if (pendingLayoutRestore && spawnComplete && cubeObjects.length >= CUBE_COUNT) {
+  if (pendingLayoutRestore && scene.isComplete) {
     let payload = null;
     try {
       const raw = window.localStorage.getItem(SCENE_LAYOUT_STORAGE_KEY);
@@ -3211,48 +2329,32 @@ function animate(now) {
     updateStatus("Restore failed", "Saved layout is missing or incompatible.");
   }
 
-  if (allCubesSleeping()) {
-    settledSeconds += deltaSeconds;
-  } else {
-    settledSeconds = 0;
-  }
+  settledSeconds = scene.isSettled ? settledSeconds + deltaSeconds : 0;
 
   if (settledSeconds > 1.1) {
-    freezeFrame = true;
-    setWallDebugVisible(false);
-    updateStatus("Frozen frame", "All cubes have settled.");
-    renderer.render(scene, camera);
-    finalizeReleaseArtwork("settled");
+    freezeScene("All cubes have settled.", "settled");
     return;
   }
 
   const elapsedSeconds = (now - simulationStartedAt) / 1000;
   if (elapsedSeconds > SIMULATION_TIME_LIMIT_SECONDS) {
-    freezeFrame = true;
-    setWallDebugVisible(false);
-    updateStatus("Frozen frame", "Time limit reached; composition locked.");
-    renderer.render(scene, camera);
-    finalizeReleaseArtwork("time limit");
+    freezeScene("Time limit reached; composition locked.", "time limit");
     return;
   }
 
-  if (!spawnComplete) {
-    updateStatus("Spawning", `${spawnedCount}/${CUBE_COUNT} cubes released.`);
+  if (!scene.isComplete) {
+    updateStatus("Spawning", `${scene.cubes.length}/${CUBE_COUNT} cubes released.`);
     animationFrameId = window.requestAnimationFrame(animate);
     return;
   }
 
-  const activeCount = cubeObjects.filter((object) => {
-    const body = object.body;
-    return body.sleepState !== CANNON.Body.SLEEPING && (body.velocity.lengthSquared() >= 0.025 || body.angularVelocity.lengthSquared() >= 0.02);
-  }).length;
-  updateStatus("Running physics", `${activeCount} cubes still moving.`);
+  updateStatus("Running physics", `${scene.movingCubeCount} cubes still moving.`);
   animationFrameId = window.requestAnimationFrame(animate);
 }
 
 function focusCamera() {
   applyView(loadDefaultView());
-  renderer.render(scene, camera);
+  renderScene();
 }
 
 function resetScene() {
@@ -3287,7 +2389,7 @@ saveViewButton?.addEventListener("click", saveCurrentViewAsDefault);
 saveLayoutButton?.addEventListener("click", saveSettledLayout);
 restoreLayoutButton?.addEventListener("click", restoreSettledLayout);
 toggleWallsButton?.addEventListener("click", () => {
-  setWallDebugVisible(!wallsDebugVisible);
+  setWallOutlinesVisible(!scene.outlinesVisible);
 });
 exportSvgButton?.addEventListener("click", exportSceneToSvg);
 exportGrayscaleSvgButton?.addEventListener("click", exportGrayscaleSceneToSvg);
