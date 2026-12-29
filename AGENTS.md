@@ -21,5 +21,6 @@
 ## Safe Editing Rules
 
 - `Seed.rand` is reserved for the start positions of the cubes. Do not call it elsewhere; an additional call changes the pile of every hash.
+- Do not use `Math.sin`, `Math.cos`, `Math.pow` or similar functions for anything that moves the cubes; use `portableMath.js`.
 - Prefer minimal, localized edits.
 - After changing physics, geometry or export code, render the same `index.html?hash=...` URL at two different viewport sizes and compare `window.lastCamogliSvgMarkup`; it must be identical.

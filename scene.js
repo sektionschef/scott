@@ -11,12 +11,19 @@ import * as CANNON from "./vendor/cannon-es/cannon-es.js";
 import { Area } from "./area.js";
 import { sanitizeScreenPolygon } from "./clipping.js";
 import { buildSceneShadows } from "./dropShadows.js";
+import { portableCos, portableSin } from "./portableMath.js";
 import { FLOOR_HALF_SIZE } from "./sceneGeometry.js";
+import { measure } from "./timings.js";
 import { findVisibleSides } from "./visibleSides.js";
 
 const CONTAINER_SIZE = 4.8;
 const WALL_HEIGHT = 11;
 const WALL_THICKNESS = 0.8;
+// Share of its speed that a cube keeps per step: 1 - 0.34 and 1 - 0.48 to the
+// power of 1/60. They are written out because browsers may round Math.pow
+// differently; see portableMath.js.
+const LINEAR_SPEED_KEPT = 0.9930986669364109;
+const ANGULAR_SPEED_KEPT = 0.989160402006796;
 const SPAWN_INSET = 2.05;
 const SPAWN_BASE_Y = 3.2;
 const SPAWN_Y_STEP = 0.2;
@@ -37,6 +44,9 @@ export class Scene {
     this.lights = createLights();
     this.scene.add(...Object.values(this.lights));
     this.world = createWorld();
+    // Fires after the contacts are solved and before the cubes move, which is
+    // also where cannon-es applies its own damping.
+    this.world.addEventListener("preStep", () => this.dampCubes());
     this.materials = createMaterials();
     this.objects = [];
     this.cubes = [];
@@ -169,17 +179,18 @@ export class Scene {
     const body = new CANNON.Body({ mass: 1.4, material: new CANNON.Material("cube") });
     body.addShape(new CANNON.Box(new CANNON.Vec3(edge / 2, edge / 2, edge / 2)));
     body.position.set(
-      Math.cos(ringAngle) * ringRadius,
+      portableCos(ringAngle) * ringRadius,
       SPAWN_BASE_Y + index * SPAWN_Y_STEP,
-      Math.sin(ringAngle) * ringRadius
+      portableSin(ringAngle) * ringRadius
     );
-    body.quaternion.setFromEuler(
+    setQuaternionFromEuler(
+      body.quaternion,
       (this.random() - 0.5) * Math.PI * 0.05,
       this.random() * Math.PI * 2,
       (this.random() - 0.5) * Math.PI * 0.05
     );
-    body.linearDamping = 0.34;
-    body.angularDamping = 0.48;
+    body.linearDamping = 0; // see dampCubes()
+    body.angularDamping = 0;
     body.allowSleep = true;
     body.sleepSpeedLimit = 0.18;
     body.sleepTimeLimit = 0.55;
@@ -215,6 +226,13 @@ export class Scene {
     this.world.step(FIXED_STEP_SECONDS);
     this.syncMeshes();
     this.stepCount += 1;
+  }
+
+  dampCubes() {
+    for (const { body } of this.cubes) {
+      body.velocity.scale(LINEAR_SPEED_KEPT, body.velocity);
+      body.angularVelocity.scale(ANGULAR_SPEED_KEPT, body.angularVelocity);
+    }
   }
 
   syncMeshes() {
@@ -274,18 +292,31 @@ export class Scene {
   capture(width, height) {
     this.scene.updateMatrixWorld();
     this.camera.updateMatrixWorld();
-    const sides = findVisibleSides(this, width, height);
+    const sides = measure("visibility", () => findVisibleSides(this, width, height));
     const pieces = sides.flatMap((side) => side.clippedScreenPolygons
       .map(sanitizeScreenPolygon)
       .filter(Boolean)
       .map((polygon) => ({ ...side, polygon })));
+    const shadows = measure("shadows", () => buildSceneShadows(this, width, height, sides));
     return {
       width,
       height,
       faces: pieces.map((piece, index) => Area.side(piece, index)),
-      shadows: buildSceneShadows(this, width, height, sides).map((shadow, index) => Area.shadow(shadow, index)),
+      shadows: shadows.map((shadow, index) => Area.shadow(shadow, index)),
     };
   }
+}
+
+// Quaternion.setFromEuler() of cannon-es for the order XYZ, with portable sine and cosine.
+function setQuaternionFromEuler(quaternion, x, y, z) {
+  const [c1, c2, c3] = [x, y, z].map((angle) => portableCos(angle / 2));
+  const [s1, s2, s3] = [x, y, z].map((angle) => portableSin(angle / 2));
+  quaternion.set(
+    s1 * c2 * c3 + c1 * s2 * s3,
+    c1 * s2 * c3 - s1 * c2 * s3,
+    c1 * c2 * s3 + s1 * s2 * c3,
+    c1 * c2 * c3 - s1 * s2 * s3
+  );
 }
 
 function hasLowMotion(body) {
