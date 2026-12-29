@@ -24,6 +24,15 @@ function keyLightDirection(keyLight) {
   return keyLight.target.getWorldPosition(new THREE.Vector3()).sub(lightPosition).normalize();
 }
 
+// Where the light throws the corners of all cubes on the floor. The floor shadow,
+// including the parts that cubes hide from the camera, lies between these points.
+export function floorShadowPoints(scene) {
+  const lightDirection = keyLightDirection(scene.lights.key);
+  return scene.cubes.flatMap(cubeWorldVertices).map((vertex) => (
+    vertex.addScaledVector(lightDirection, (vertex.y - FLOOR_Y) / -lightDirection.y)
+  ));
+}
+
 // Convex hull of 2D points (monotone chain).
 function convexHull2D(points) {
   const sorted = points.slice().sort((a, b) => (a.x === b.x ? a.y - b.y : a.x - b.x));

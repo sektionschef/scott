@@ -113,6 +113,8 @@
     tokenId: String(tokenData.tokenId),
     // Uniform float in [0, 1), deterministic for a given hash.
     rand: createHashRandom(tokenData.hash),
+    // Such a generator for any hash. For debug pages that show several hashes.
+    createRandom: createHashRandom,
     // Publishes traits. Classic Art Blocks reads window.$features, which must
     // be set synchronously during the first script run; ABX reads the value
     // passed to abx.traits() when it captures the still.
