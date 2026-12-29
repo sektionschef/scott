@@ -3,6 +3,7 @@ import * as THREE from "./vendor/three/three.module.js";
 import { OrbitControls } from "./vendor/three/examples/jsm/controls/OrbitControls.js";
 import {
   Artwork,
+  buildSvgFrameParts,
   EXPORT_BACKGROUND_COLOR,
   EXPORT_FRAME_COLOR,
   SHADOW_STYLES,
@@ -17,6 +18,7 @@ import {
   TONE_LEVELS,
 } from "./hatchingRules.js";
 import { createMulberry32, sanitizeHexColor, sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
+import { FallRecording } from "./fallRecording.js";
 import { FRAMINGS, STANDARD_FRAMING } from "./framing.js";
 import { DROP_DELAY_MS, FIXED_STEP_SECONDS, Scene, START_VIEW } from "./scene.js";
 import { measure, readDurations } from "./timings.js";
@@ -126,7 +128,9 @@ const scene = new Scene({ cubeCount: CUBE_COUNT, aspect: CANVAS_ASPECT, random: 
 // release mode goes without where it would only cost time or cannot work at all.
 const liveCanvas = document.createElement("canvas");
 liveCanvas.style.display = "block";
-const HAS_LIVE_VIEW = !RELEASE_AUTO_FINALIZE || (searchParams.get("liveView") !== "0" && hasGraphicsCard());
+// `liveView` in the URL (0 or 1) overrides the check for a graphics card.
+const LIVE_VIEW_PARAM = searchParams.get("liveView");
+const HAS_LIVE_VIEW = !RELEASE_AUTO_FINALIZE || LIVE_VIEW_PARAM === "1" || (LIVE_VIEW_PARAM !== "0" && hasGraphicsCard());
 const renderer = HAS_LIVE_VIEW ? new THREE.WebGLRenderer({ canvas: liveCanvas, antialias: true, alpha: false }) : null;
 if (renderer) {
   setUpLiveView();
@@ -219,11 +223,15 @@ function renderLivePaperOverlay(frame = null) {
   ensureLivePaperOverlayAttached();
   const nextFrame = frame || computeCanvasFrame();
   const { defs, texture } = new Background(DEFAULT_LOOK.paper).toSvgParts(nextFrame.width, nextFrame.height);
-  livePaperOverlaySvg.style.display = texture ? "block" : "none";
+  // The collector view shows the white frame from the start, like the drawing.
+  const frameSvg = RELEASE_MODE
+    ? buildSvgFrameParts(nextFrame.width, nextFrame.height, "liveFrame", DEFAULT_LOOK.appearance).overlay
+    : "";
+  livePaperOverlaySvg.style.display = texture || frameSvg ? "block" : "none";
   livePaperOverlaySvg.setAttribute("viewBox", `0 0 ${nextFrame.width} ${nextFrame.height}`);
   livePaperOverlaySvg.setAttribute("width", String(nextFrame.width));
   livePaperOverlaySvg.setAttribute("height", String(nextFrame.height));
-  livePaperOverlaySvg.innerHTML = `<defs>${defs}</defs>${texture}`;
+  livePaperOverlaySvg.innerHTML = `<defs>${defs}</defs>${texture}${frameSvg}`;
 }
 
 function applyCanvasFrame() {
@@ -239,7 +247,7 @@ function applyCanvasFrame() {
 const controls = new OrbitControls(scene.camera, liveCanvas);
 controls.enableDamping = true;
 controls.target.set(0, 1.9, 0);
-controls.minDistance = 5;
+controls.minDistance = 2;
 controls.maxDistance = 26;
 controls.maxPolarAngle = Math.PI * 0.495;
 // A collector dragging the live view must not change the composition.
@@ -259,6 +267,8 @@ if (RELEASE_MODE) {
   });
 }
 const RELEASE_MAX_STEPS_PER_FRAME = 12;
+// Release mode: view of the finished drawing, known before the live view starts.
+let releaseView = null;
 const SIMULATION_SLICE_MS = 50;
 const SIMULATION_TIME_LIMIT_SECONDS = 18;
 const VIEW_STORAGE_KEY = "camogli3d.defaultView";
@@ -290,6 +300,7 @@ function buildScene() {
   }
   pendingLayoutRestore = false;
   finalArtRendered = false;
+  releaseView = null;
 
   scene.build();
   setWallOutlinesVisible(false);
@@ -306,7 +317,7 @@ function buildScene() {
   renderLivePaperOverlay();
   freezeTimeoutId = window.setTimeout(() => {
     if (!freezeFrame && !RELEASE_MODE) {
-      freezeScene("Time limit reached; composition locked.", "time limit");
+      freezeScene("Time limit reached; composition locked.");
     }
   }, SIMULATION_TIME_LIMIT_SECONDS * 1000);
   updateStatus("Running physics", `${CUBE_COUNT} cubes still moving.`);
@@ -2072,55 +2083,43 @@ function downloadTextAsFile(text, filename, mimeType) {
 
 let finalArtRendered = false;
 
-function finalizeReleaseArtwork(reason = "settled") {
-  if (!RELEASE_AUTO_FINALIZE || finalArtRendered) {
-    return;
-  }
-  try {
-    const drawing = captureDrawing();
-    const svg = new Artwork(DEFAULT_LOOK).toSvg(drawing);
-    window.lastCamogliSvgMarkup = svg;
-    window.lastCamogliDrawing = drawing;
-    window.lastCamogliLook = DEFAULT_LOOK;
-    window.camogliTimings = { steps: readDurations(), readyAfter: performance.now(), hasLiveView: HAS_LIVE_VIEW, reason };
+// Release mode: puts the finished drawing on the page and reports it as ready.
+function showReleaseArtwork({ drawing, svg, reason }) {
+  window.lastCamogliSvgMarkup = svg;
+  window.lastCamogliDrawing = drawing;
+  window.lastCamogliLook = DEFAULT_LOOK;
+  window.camogliTimings = { steps: readDurations(), readyAfter: performance.now(), hasLiveView: HAS_LIVE_VIEW, reason };
 
-    if (container) {
-      const host = document.createElement("div");
-      host.style.position = "fixed";
-      host.style.inset = "0";
-      host.style.display = "grid";
-      host.style.placeItems = "center";
-      host.style.background = "#ffffff";
-      host.innerHTML = svg;
-      const svgEl = host.querySelector("svg");
-      if (svgEl) {
-        svgEl.style.width = "100%";
-        svgEl.style.height = "100%";
-        svgEl.style.display = "block";
-        svgEl.setAttribute("preserveAspectRatio", "xMidYMid meet");
-      }
-      container.innerHTML = "";
-      container.appendChild(host);
+  if (container) {
+    const host = document.createElement("div");
+    host.style.position = "fixed";
+    host.style.inset = "0";
+    host.style.display = "grid";
+    host.style.placeItems = "center";
+    host.style.background = "#ffffff";
+    host.innerHTML = svg;
+    const svgEl = host.querySelector("svg");
+    if (svgEl) {
+      svgEl.style.width = "100%";
+      svgEl.style.height = "100%";
+      svgEl.style.display = "block";
+      svgEl.setAttribute("preserveAspectRatio", "xMidYMid meet");
     }
-    // Browsers allow only a few WebGL contexts at a time, and a gallery page can
-    // show many tokens.
-    renderer?.dispose();
-    renderer?.forceContextLoss();
-
-    if (statusNode) {
-      statusNode.innerHTML = `<strong>Final artwork ready</strong> - ${reason}; ${describeDrawing(drawing)}.`;
-    }
-
-    Seed.renderPreview();
-
-    finalArtRendered = true;
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    updateStatus("Finalize failed", detail);
-    // ABX stores no image if the page reports an uncaught error. If the error
-    // ended here, ABX would store a picture of the unfinished page.
-    throw error;
+    container.innerHTML = "";
+    container.appendChild(host);
   }
+  // Browsers allow only a few WebGL contexts at a time, and a gallery page can
+  // show many tokens.
+  renderer?.dispose();
+  renderer?.forceContextLoss();
+
+  if (statusNode) {
+    statusNode.innerHTML = `<strong>Final artwork ready</strong> - ${reason}; ${describeDrawing(drawing)}.`;
+  }
+
+  Seed.renderPreview();
+
+  finalArtRendered = true;
 }
 
 // Runs an export of the current view and reports a failure in the status line.
@@ -2225,66 +2224,86 @@ function saveCurrentViewAsDefault() {
   }
 }
 
-// Locks the composition. In release mode this renders the final SVG.
-function freezeScene(statusDetail, reason) {
+// Locks the composition.
+function freezeScene(statusDetail) {
   freezeFrame = true;
   setWallOutlinesVisible(false);
   if (!viewChosenByUser) {
     focusCamera();
   }
   updateStatus("Frozen frame", statusDetail);
-  finalizeReleaseArtwork(reason);
 }
 
-// Release mode with a live view: run as many fixed steps as real time calls for (at least one,
-// at most RELEASE_MAX_STEPS_PER_FRAME), then draw one frame. Slow software
-// renderers, such as headless capture workers, skip drawn frames instead of
-// slowing the simulation down. The step sequence, and so the result, is the
-// same however the steps are spread over frames.
-function animateRelease(now) {
-  const elapsedMs = Math.max(0, now - physicsStartedAt);
-  const stepsDue = Math.min(RELEASE_MAX_STEPS_PER_FRAME, Math.max(1, Math.floor(elapsedMs / 1000 / FIXED_STEP_SECONDS)));
-  physicsStartedAt = stepsDue === RELEASE_MAX_STEPS_PER_FRAME ? now : physicsStartedAt + stepsDue * FIXED_STEP_SECONDS * 1000;
-
-  for (let i = 0; i < stepsDue; i += 1) {
-    if (stepRelease()) {
-      return;
-    }
-  }
-
-  renderScene();
-  updateStatus(scene.isComplete ? "Running physics" : "Spawning", `${scene.cubes.length}/${CUBE_COUNT} cubes released.`);
-  animationFrameId = window.requestAnimationFrame(animate);
-}
-
-// Release mode without a live view: nothing to watch, so all steps run at once.
-// Short pauses let the page finish loading and stay responsive.
-function simulateRelease() {
+// Release mode: computes the whole pile and the drawing first, then shows how the
+// cubes fell. So the live view has the point of view of the drawing from the
+// start, and the drawing is the same with and without it. Short pauses let the
+// page finish loading and stay responsive.
+function simulateRelease(recording = renderer ? new FallRecording(scene) : null) {
   const pauseAt = performance.now() + SIMULATION_SLICE_MS;
   while (performance.now() < pauseAt) {
-    if (stepRelease()) {
+    const reason = measure("physics", () => scene.stepToRest());
+    recording?.addStep();
+    if (reason) {
+      finishRelease(reason, recording);
       return;
     }
   }
-  window.setTimeout(simulateRelease, 0);
+  window.setTimeout(() => simulateRelease(recording), 0);
 }
 
-// Advances the pile by one step. Returns true once it is final and drawn.
-function stepRelease() {
-  const reason = measure("physics", () => scene.stepToRest());
-  if (reason) {
-    freezeScene(reason === "settled" ? "All cubes have settled." : "Time limit reached; composition locked.", reason);
+function finishRelease(reason, recording) {
+  releaseView = scene.frameCubes(PICTURE_FILL);
+  freezeScene(reason === "settled" ? "All cubes have settled." : "Time limit reached; composition locked.");
+  const artwork = RELEASE_AUTO_FINALIZE ? drawReleaseArtwork(reason) : null;
+  const showResult = () => {
+    if (artwork) {
+      showReleaseArtwork(artwork);
+    }
+  };
+  if (recording) {
+    playRecording(recording, showResult);
+  } else {
+    showResult();
   }
-  return Boolean(reason);
+}
+
+function drawReleaseArtwork(reason) {
+  try {
+    const drawing = captureDrawing();
+    return { drawing, svg: new Artwork(DEFAULT_LOOK).toSvg(drawing), reason };
+  } catch (error) {
+    updateStatus("Finalize failed", error instanceof Error ? error.message : String(error));
+    // ABX stores no image if the page reports an uncaught error. If the error
+    // ended here, ABX would store a picture of the unfinished page.
+    throw error;
+  }
+}
+
+// Shows the recorded fall in real time. Slow devices skip steps, but at most
+// RELEASE_MAX_STEPS_PER_FRAME at once, so a tab in the background does not miss
+// the fall.
+function playRecording(recording, onEnd) {
+  let position = 0;
+  let previousTime = performance.now();
+  const showFrame = (now) => {
+    const stepsDue = Math.max(0, now - previousTime) / 1000 / FIXED_STEP_SECONDS;
+    previousTime = now;
+    position = Math.min(recording.length - 1, position + Math.min(RELEASE_MAX_STEPS_PER_FRAME, stepsDue));
+    recording.show(Math.floor(position));
+    renderScene();
+    if (position < recording.length - 1) {
+      animationFrameId = window.requestAnimationFrame(showFrame);
+    } else {
+      onEnd();
+    }
+  };
+  updateStatus("Showing the fall", "The drawing follows.");
+  showFrame(previousTime);
 }
 
 function animate(now) {
   if (freezeFrame) {
     renderScene();
-    return;
-  }
-  if (RELEASE_MODE) {
-    animateRelease(now);
     return;
   }
 
@@ -2314,13 +2333,13 @@ function animate(now) {
   settledSeconds = scene.isSettled ? settledSeconds + deltaSeconds : 0;
 
   if (settledSeconds > 1.1) {
-    freezeScene("All cubes have settled.", "settled");
+    freezeScene("All cubes have settled.");
     return;
   }
 
   const elapsedSeconds = (now - simulationStartedAt) / 1000;
   if (elapsedSeconds > SIMULATION_TIME_LIMIT_SECONDS) {
-    freezeScene("Time limit reached; composition locked.", "time limit");
+    freezeScene("Time limit reached; composition locked.");
     return;
   }
 
@@ -2338,7 +2357,7 @@ function animate(now) {
 // fall, the camera stays back.
 function focusCamera() {
   viewChosenByUser = false;
-  applyView(readSavedView() || (freezeFrame ? scene.frameCubes(PICTURE_FILL) : START_VIEW));
+  applyView(readSavedView() || releaseView || (freezeFrame ? scene.frameCubes(PICTURE_FILL) : START_VIEW));
   renderScene();
 }
 
@@ -2397,9 +2416,9 @@ if (DEBUG_SVG_HATCHING_LAB) {
 } else {
   buildScene();
   focusCamera();
-  if (renderer) {
-    animationFrameId = window.requestAnimationFrame(animate);
+  if (RELEASE_MODE) {
+    window.setTimeout(() => simulateRelease(), 0);
   } else {
-    window.setTimeout(simulateRelease, 0);
+    animationFrameId = window.requestAnimationFrame(animate);
   }
 }

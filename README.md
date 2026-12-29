@@ -45,8 +45,9 @@ The studio advances physics in real time, so the same hash can settle slightly d
 - The drawing itself does not continue that sequence. `Artwork` starts its own generator at `hatchSeed` (default 1) on every call, so the same cubes with the same look always give the same SVG, however often they are drawn.
 - Release mode (`?release=1` or `window.CAMOGLI_RUNTIME_CONFIG = { releaseMode: true }`):
   - advances physics on a fixed 1/60 s step counter and spawns cubes by step count, so the settled layout depends only on the hash;
-  - shows the falling cubes live only if the device has a graphics card. Without one, or with `?liveView=0`, it computes all steps at once and shows the finished drawing in well under a second. Both ways give the same SVG, and the second needs no WebGL;
-  - runs several fixed steps per drawn frame when the live view is slow;
+  - computes the whole pile and the drawing at once, in well under a second;
+  - then replays the fall (`fallRecording.js`) if the device has a graphics card, from the same point of view and in the same frame as the drawing, and shows the drawing at the end. Without a graphics card, or with `?liveView=0`, it shows the drawing right away and needs no WebGL. `?liveView=1` forces the replay. The SVG is the same in all cases;
+  - skips recorded steps when the replay is slow;
   - lets an error during the final drawing reach the page as uncaught, because ABX then stores no image instead of a broken one;
   - renders and exports at a fixed 1600 x 900 with pixel ratio 1 and only scales the result for display, so the artwork does not depend on window size or screen density;
   - disables the orbit controls, so dragging the live view cannot change the composition;
@@ -66,15 +67,15 @@ The studio preset "Scott Default" is always built from these defaults. Save your
 
 ## Framing
 
-Once the cubes have settled, the camera moves so close that the pile fills the picture (`Scene.frameCubes()`, computed in `framing.js`). It keeps its direction and centres the cubes together with their floor shadows. The result depends only on where the cubes lie, so it is the same for a hash on every screen.
+The camera stands so close that the pile fills the picture (`Scene.frameCubes()`, computed in `framing.js`). It keeps its direction and centres the cubes together with their floor shadows. The result depends only on where the cubes lie, so it is the same for a hash on every screen. The collector view computes it before the fall is shown, so the point of view never changes. The studio does not know the pile in advance; its camera moves closer once the cubes have settled.
 
 `FRAMINGS` in `framing.js` holds three distances, and `STANDARD_FRAMING` names the one in use. `?framing=airy`, `?framing=full` or `?framing=close` tries another one in the studio and the collector view.
 
 | Name | Share of the picture height | Effect |
 |---|---|---|
 | `airy` | 74 % | wide margin around the pile |
-| `full` (standard) | 86 % | the pile almost touches the frame |
-| `close` | 120 % | the pile runs out of the picture at the top and bottom |
+| `full` | 86 % | the pile almost touches the frame |
+| `close` (standard) | 120 % | the pile runs out of the picture at the top and bottom |
 
 `debugFraming.html` shows the same piles in all distances and in the view before this framing, with the bounds of cubes and shadows and the margins to the frame. It measures them on the finished drawing. `?hashes=0x...,0x...` shows hashes of your choice.
 
@@ -116,6 +117,7 @@ Every cube side gets one of five tone levels (`TONE_LEVELS` in `hatchingRules.js
 - `camogli-3d.html`: studio shell and controls UI.
 - `camogli-3d.js`: the application: animation loop, collector view, studio UI, exports and saved settings.
 - `scene.js`: the class `Scene` with the cubes, physics, camera and lights. `capture()` returns what the camera sees as a list of areas.
+- `fallRecording.js`: the fall of the cubes, step by step, for the replay in the collector view.
 - `framing.js`: where the camera has to stand so that the pile fills the picture, and the distances to choose from.
 - `debugFraming.html`, `debugFraming.js`: debug page for the framing.
 - `visibleSides.js`, `dropShadows.js`: which parts of the cube sides are visible and how far they are turned to the light, and where shadows fall.
@@ -147,7 +149,7 @@ Every cube side gets one of five tone levels (`TONE_LEVELS` in `hatchingRules.js
 
 ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this repo as a directory build: `abx deploy-code --code-dir <dir> --backend arweave` (or `ipfs` with a dedicated gateway). The resolver serves `index.html` with `window.abxTokenData` injected, so the vendored Three.js r164 and cannon-es work as they are.
 
-- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `hangingCubes.js`, `framing.js`, `portableMath.js`, `timings.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `polygon-clipping.umd.min.js` and `vendor/`.
+- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `hangingCubes.js`, `fallRecording.js`, `framing.js`, `portableMath.js`, `timings.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `polygon-clipping.umd.min.js` and `vendor/`.
 - Without a graphics card, as on the managed ABX renderer, the drawing is ready about 0.6 seconds after loading starts. The ABX capture waits for `abx.done()`, 10 seconds at most by default, so `render.captureDelay` can stay unset. A capture worker with a graphics card shows the live view, which can take up to 36 seconds; set `render.captureDelay` to `60000` for such a worker.
 - The page loads ES modules. If it is served in a sandbox without its own origin, the server must send `Access-Control-Allow-Origin`, otherwise nothing is drawn.
 - Set `render.aspectRatio` to `1.7778` (16:9) so stills are not letterboxed.
@@ -155,7 +157,6 @@ ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this 
 
 ## Known gaps
 
-- In about 2 % of the hashes, one cube escapes from the invisible box and lies far away from the pile. The framing includes it, so the camera stays far away there.
 - Classic Art Blocks (Engine/Studio) allows one library from its registry. It offers Three.js 0.124, 0.160 and 0.167; this repo vendors r164. cannon-es is not in the registry and would have to be bundled into the script. ABX directory builds do not have this limit.
 
 ## Verifying changes
