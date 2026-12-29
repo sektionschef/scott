@@ -90,8 +90,6 @@ Open `debugStrokes.html`. It draws with `Stroke` and `Artwork`, the classes of t
 
 The settings are in the address of the page: the entries of `STANDARD_HATCHING` under their names, and the tone levels as `levels`. The collector view, the studio and the brightness debug view read the same parameters. To make values the standard, move them from "Copy values" to `STANDARD_HATCHING` and `TONE_LEVELS` in `hatchingRules.js`.
 
-"Round to whole pixels" (`hatchWholePixels`) is part of the standard look. The corners of a stroke are rounded, so pen width and bend change in jumps, and strokes in some directions end in a point while others keep their width. Without it, both follow their values exactly.
-
 ## Tuning the paper
 
 Open `debugPaperBackground.html`. It draws the background without cubes, with the code of the collector view.
