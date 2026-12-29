@@ -15,74 +15,6 @@ function averagePoint(points) {
   return result.multiplyScalar(1 / points.length);
 }
 
-function buildFaceSamplePoints(worldFace, faceCenter) {
-  const samples = [faceCenter.clone()];
-
-  // Pull corner and edge samples slightly toward the center so rays do not fail on exact edges.
-  for (let i = 0; i < worldFace.length; i += 1) {
-    const a = worldFace[i];
-    const b = worldFace[(i + 1) % worldFace.length];
-    const cornerSample = a.clone().lerp(faceCenter, 0.16);
-    const edgeMid = a.clone().add(b).multiplyScalar(0.5).lerp(faceCenter, 0.12);
-    samples.push(cornerSample, edgeMid);
-  }
-
-  return samples;
-}
-
-function sampleLightVisibility(point, lightPosition, mesh, meshes, normal) {
-  const bias = normal.clone().multiplyScalar(0.012);
-  const origin = point.clone().add(bias);
-  const toLight = lightPosition.clone().sub(origin);
-  const maxDistance = toLight.length();
-  if (maxDistance < 0.0001) {
-    return 1;
-  }
-
-  const raycaster = new THREE.Raycaster(origin, toLight.normalize(), 0.001, Math.max(0.001, maxDistance - 0.004));
-  const hits = raycaster.intersectObjects(meshes, false);
-  if (hits.length === 0) return 1;
-
-  for (const hit of hits) {
-    // Ignore near-self intersections caused by sampling from the receiver face itself.
-    if (hit.object === mesh && hit.distance < 0.04) {
-      continue;
-    }
-    if (hit.object === mesh) {
-      return 1;
-    }
-    return 0;
-  }
-
-  return 1;
-}
-
-function faceLightVisibility(worldFace, faceCenter, worldNormal, mesh, meshes, lightPosition) {
-  const samples = buildFaceSamplePoints(worldFace, faceCenter);
-  let visibleCount = 0;
-  for (const sample of samples) {
-    visibleCount += sampleLightVisibility(sample, lightPosition, mesh, meshes, worldNormal);
-  }
-  return visibleCount / samples.length;
-}
-
-function computeFaceBrightness(worldNormal, faceCenter, lightVisibilities, { ambient, key, fill, rim }) {
-  const n = worldNormal.clone().normalize();
-  const keyDir = key.position.clone().sub(faceCenter).normalize();
-  const fillDir = fill.position.clone().sub(faceCenter).normalize();
-  const rimDir = rim.position.clone().sub(faceCenter).normalize();
-  const keyVisibility = lightVisibilities?.key ?? 1;
-  const fillVisibility = lightVisibilities?.fill ?? 1;
-  const rimVisibility = lightVisibilities?.rim ?? 1;
-
-  const ambientTerm = 0.15 * ambient.intensity;
-  const keyTerm = Math.max(0, n.dot(keyDir)) * key.intensity * 0.62 * keyVisibility;
-  const fillTerm = Math.max(0, n.dot(fillDir)) * fill.intensity * 0.72 * fillVisibility;
-  const rimTerm = Math.max(0, n.dot(rimDir)) * rim.intensity * 0.56 * rimVisibility;
-
-  return clamp01((ambientTerm + keyTerm + fillTerm + rimTerm) / 2.75);
-}
-
 // Overlaps below this are only touching edges, in square pixels.
 const MIN_OVERLAP_PX = 0.01;
 
@@ -91,13 +23,12 @@ const MIN_OVERLAP_PX = 0.01;
 export function findVisibleSides(scene, width, height) {
   const sides = collectSidesFacingCamera(scene, width, height);
   const coveredBy = findCoveringSides(sides, scene.camera, width, height);
-  const meshes = scene.cubes.map((cube) => cube.mesh);
   return orderFromBackToFront(sides, coveredBy).flatMap((side) => {
     const covers = coveredBy.get(side).map(({ screenPoints }) => pointsToPcPolygon(screenPoints));
     const outline = pointsToPcPolygon(side.screenPoints);
     const clippedScreenPolygons = multiPolygonToScreenPolygons(covers.length > 0 ? clipPolygons("difference", outline, ...covers) : outline);
     return clippedScreenPolygons.length > 0
-      ? [{ ...side, ...computeSideLight(side, meshes, scene.lights), clippedScreenPolygons }]
+      ? [{ ...side, brightness: sideBrightness(side, scene.lights.key), clippedScreenPolygons }]
       : [];
   });
 }
@@ -114,7 +45,7 @@ function collectSidesFacingCamera({ cubes, camera }, width, height) {
       }
       const screenPoints = sanitizeScreenPolygon(worldPoints.map((point) => projectWorldToSvg(point, camera, width, height)));
       return screenPoints
-        ? [{ cubeIndex, mesh: cube.mesh, faceName: name, worldPoints, center, worldNormal, screenPoints, depth: center.distanceToSquared(camera.position) }]
+        ? [{ cubeIndex, faceName: name, worldPoints, center, worldNormal, screenPoints, depth: center.distanceToSquared(camera.position) }]
         : [];
     });
   });
@@ -177,11 +108,12 @@ function orderFromBackToFront(sides, coveredBy) {
   return ordered;
 }
 
-function computeSideLight({ worldPoints, center, worldNormal, mesh }, meshes, lights) {
-  const visibilityOf = (light) => faceLightVisibility(worldPoints, center, worldNormal, mesh, meshes, light.position);
-  const visibility = { key: visibilityOf(lights.key), fill: visibilityOf(lights.fill), rim: visibilityOf(lights.rim) };
-  return {
-    brightness: computeFaceBrightness(worldNormal, center, visibility, lights),
-    shadowStrength: clamp01(1 - (visibility.key * 0.82 + visibility.fill * 0.12 + visibility.rim * 0.06)),
-  };
+// How far the side is turned to the key light: 1 faces it, 0.5 is parallel to its
+// rays, 0 faces away. What other cubes cast on the side is not part of it, because
+// that is drawn as a drop shadow.
+function sideBrightness({ worldNormal }, keyLight) {
+  const toLight = keyLight.getWorldPosition(new THREE.Vector3())
+    .sub(keyLight.target.getWorldPosition(new THREE.Vector3()))
+    .normalize();
+  return clamp01((1 + worldNormal.dot(toLight)) / 2);
 }

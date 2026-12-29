@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Brightness Debug</title>
+    <style>
+      :root {
+        --panel: #f8f5ee;
+        --ink: #2f2924;
+        --muted: #6f655a;
+        --line: #c8bba5;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 16px;
+        font: 14px/1.45 "IBM Plex Sans", "Segoe UI", sans-serif;
+        color: var(--ink);
+        background: #e7e3d8;
+      }
+
+      h1 {
+        font-size: 18px;
+        margin: 0;
+      }
+
+      h2 {
+        font-size: 15px;
+        margin: 0 0 4px;
+      }
+
+      p {
+        margin: 0 0 10px;
+        color: var(--muted);
+      }
+
+      form, .modes {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+
+      form {
+        margin-bottom: 12px;
+      }
+
+      input {
+        flex: 1 1 320px;
+        min-width: 0;
+        padding: 6px 8px;
+        font: 12px/1.4 monospace;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: #fff;
+      }
+
+      button {
+        padding: 6px 12px;
+        font: inherit;
+        color: inherit;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--panel);
+        cursor: pointer;
+      }
+
+      button[aria-pressed="true"] {
+        color: #fff;
+        background: var(--ink);
+      }
+
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 3fr) minmax(400px, 2fr);
+        gap: 16px;
+        align-items: start;
+      }
+
+      @media (max-width: 1000px) {
+        .layout {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      .panel {
+        min-width: 0;
+        padding: 12px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--panel);
+      }
+
+      .panel + .panel {
+        margin-top: 16px;
+      }
+
+      #stage {
+        position: relative;
+        aspect-ratio: 16 / 9;
+        margin: 10px 0;
+        background: #121212;
+      }
+
+      #stage > * {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        border: 0;
+      }
+
+      #scale {
+        width: 100%;
+        height: auto;
+        display: block;
+      }
+
+      #details {
+        min-height: 3em;
+        margin: 0;
+      }
+
+      ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      li::before {
+        display: inline-block;
+        width: 4.2em;
+        font-weight: 600;
+      }
+
+      li.ok::before {
+        content: "OK";
+        color: #2c6e3f;
+      }
+
+      li.fail::before {
+        content: "Check";
+        color: #a8321f;
+      }
+    </style>
+  </head>
+  <body>
+    <form id="hashForm">
+      <h1>Brightness Debug</h1>
+      <input id="hashInput" aria-label="Hash" spellcheck="false" />
+      <button type="submit">Draw this hash</button>
+      <button type="button" id="randomButton">Random hash</button>
+    </form>
+
+    <div class="layout">
+      <section class="panel">
+        <div class="modes" id="modes">
+          <button type="button" data-mode="drawing" aria-pressed="true">Finished drawing</button>
+          <button type="button" data-mode="levels" aria-pressed="false">Levels</button>
+          <button type="button" data-mode="measured" aria-pressed="false">Measured tones</button>
+        </div>
+        <div id="stage"></div>
+        <p id="details" aria-live="polite"></p>
+      </section>
+
+      <div>
+        <section class="panel">
+          <h2>Scale of tones</h2>
+          <p>Darkness in the finished drawing: 0 % is the paper, 100 % is black. Every dot is one visible piece, the line is the median.</p>
+          <svg id="scale" role="img" aria-label="Measured darkness of every side and shadow, by level"></svg>
+        </section>
+        <section class="panel">
+          <h2>Checks</h2>
+          <ul id="checks"></ul>
+        </section>
+      </div>
+    </div>
+
+    <script src="./gaussian.js?v=20260610-1"></script>
+    <script src="./utilsSVG.js?v=20261228-2"></script>
+    <script src="./paperBackgroundTexture.js?v=20260610-1"></script>
+    <script type="module" src="./debugBrightness.js"></script>
+  </body>
+</html>

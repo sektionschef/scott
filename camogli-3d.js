@@ -9,15 +9,12 @@ import {
 } from "./artwork.js";
 import { Background, STANDARD_PAPER } from "./background.js";
 import {
-  buildFaceBrightnessNormalization,
+  assignToneLevels,
   createDefaultBrightnessProfile,
   defaultShadowHatching,
-  faceStudioBrightness,
-  normalizeFaceBrightness,
-  profileBinIndexFromBrightness,
+  MIN_SPACING_PX,
   STANDARD_HATCHING,
-  studioDefaultHatchMode,
-  studioDefaultSpacingForBrightness,
+  TONE_LEVELS,
 } from "./hatchingRules.js";
 import { createMulberry32, sanitizeHexColor, sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
 import { DROP_DELAY_MS, FIXED_STEP_SECONDS, Scene } from "./scene.js";
@@ -78,14 +75,19 @@ function readNumberParam(key, fallback, min = -Infinity, max = Infinity) {
 }
 
 const SCENE_LAYOUT_STORAGE_KEY = "camogli3d.settledLayout.v1";
-const HATCH_BRIGHTNESS_PROFILE_STORAGE_KEY = "camogli3d.hatchingBrightnessProfiles.v1";
+const HATCH_BRIGHTNESS_PROFILE_STORAGE_KEY = "camogli3d.hatchingBrightnessProfiles.v2";
 const RESET_STATE_STORAGE_KEYS = [
   "camogli3d.settledLayout.v1",
   "camogli3d.hatchingBrightnessProfiles.v1",
+  "camogli3d.hatchingBrightnessProfiles.v2",
   "camogli3d.exportStudio.namedPresets.v1",
   "camogli3d.defaultView",
   "paperBackgroundDebugPreset.v1",
 ];
+// Version 4 of the "studio" URL parameter has spacings in pixels.
+const STUDIO_PAYLOAD_VERSION = 4;
+// Largest spacing that the studio's sliders offer, in pixels.
+const MAX_SPACING_PX = 30;
 let pendingLayoutRestore = false;
 
 const CANVAS_ASPECT = 16 / 9;
@@ -486,16 +488,18 @@ function selectedShadowStyle() {
 
 function buildLabStudioState(parsedScene) {
   const sides = [];
+  const levelBySide = assignToneLevels(parsedScene.faces);
+  const { bins } = createDefaultBrightnessProfile();
   parsedScene.faces.forEach((face, index) => {
-    const defaultBrightness = faceStudioBrightness(face);
+    const { hatchMode, hatchSpacing, circleSpacing, hatchColor } = bins[levelBySide.get(face)];
     sides.push({
       id: face.id,
       target: "face",
       targetIndex: index,
-      hatchMode: studioDefaultHatchMode(defaultBrightness),
-      hatchSpacing: studioDefaultSpacingForBrightness(defaultBrightness),
-      circleSpacing: studioDefaultSpacingForBrightness(defaultBrightness),
-      hatchColor: null,
+      hatchMode,
+      hatchSpacing,
+      circleSpacing,
+      hatchColor,
     });
   });
 
@@ -520,7 +524,7 @@ function applyLabStudioFromSearch(studioState, search) {
   }
   try {
     const payload = JSON.parse(decodeURIComponent(encoded));
-    if (!payload || !Array.isArray(payload.d)) {
+    if (payload?.v !== STUDIO_PAYLOAD_VERSION || !Array.isArray(payload.d)) {
       return;
     }
     const byId = new Map(studioState.sides.map((side) => [side.id, side]));
@@ -716,7 +720,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   title.style.letterSpacing = "0.04em";
 
   const hint = document.createElement("p");
-  hint.textContent = "Tune paper, global hatch, and brightness categories. Click any face to edit the hatching category for that brightness range.";
+  hint.textContent = "Tune paper, global hatch, and tone levels. Click any face to edit the hatching of its level.";
   hint.style.margin = "0 0 14px";
   hint.style.color = "#9aa7b7";
   hint.style.fontSize = "12px";
@@ -752,19 +756,24 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     });
   }
 
+  function clampSpacing(value, min = MIN_SPACING_PX) {
+    return Math.max(min, Math.min(MAX_SPACING_PX, Number(value)));
+  }
+
   function normalizeBrightnessProfile(profile) {
     const fallback = createDefaultBrightnessProfile();
-    if (!profile || !Array.isArray(profile.bins)) {
+    // Version 1 had ten brightness ranges with other units.
+    if (profile?.version !== 2 || !Array.isArray(profile.bins)) {
       return fallback;
     }
     const byBin = new Map();
     for (const row of profile.bins) {
       const bin = Number(row?.bin);
-      if (!Number.isFinite(bin) || bin < 0 || bin > 9) continue;
+      if (!Number.isFinite(bin) || bin < 0 || bin >= TONE_LEVELS.length) continue;
       byBin.set(bin, row);
     }
     const bins = [];
-    for (let bin = 0; bin < 10; bin += 1) {
+    for (let bin = 0; bin < TONE_LEVELS.length; bin += 1) {
       const base = fallback.bins[bin];
       const row = byBin.get(bin) || {};
       bins.push({
@@ -773,10 +782,10 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
           ? row.hatchMode
           : base.hatchMode,
         hatchSpacing: Number.isFinite(Number(row.hatchSpacing))
-          ? Math.max(0.2, Math.min(2, Number(row.hatchSpacing)))
+          ? clampSpacing(row.hatchSpacing)
           : base.hatchSpacing,
         circleSpacing: Number.isFinite(Number(row.circleSpacing))
-          ? Math.max(0.2, Math.min(2, Number(row.circleSpacing)))
+          ? clampSpacing(row.circleSpacing, 0)
           : base.circleSpacing,
         hatchColor: typeof row.hatchColor === "string"
           ? (sanitizeSvgColor(row.hatchColor, null) || null)
@@ -784,7 +793,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
       });
     }
     return {
-      version: 1,
+      version: 2,
       bins,
     };
   }
@@ -796,7 +805,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   function saveBrightnessProfileToStorage(profile) {
     try {
       const payload = {
-        version: 1,
+        version: 2,
         savedAt: new Date().toISOString(),
         bins: cloneBrightnessProfile(profile).bins,
       };
@@ -974,7 +983,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   faceBrightnessInfo.textContent = "Brightness: n/a";
   const faceBinInfo = document.createElement("div");
   faceBinInfo.style.cssText = "font-size:11px;color:#d6a65f;margin-bottom:2px;";
-  faceBinInfo.textContent = "Brightness category: n/a";
+  faceBinInfo.textContent = "Tone level: n/a";
 
   const faceModeLabel = document.createElement("label");
   faceModeLabel.textContent = "Hatch Mode";
@@ -1013,8 +1022,8 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     return { wrap, inp, valInput, min, max };
   }
 
-  const hatchSpacingSlider = createFaceSlider("Hatch Spacing", 0.2, 2.0, 0.05);
-  const circleSpacingSlider = createFaceSlider("Circle Spacing", 0.2, 2.0, 0.05);
+  const hatchSpacingSlider = createFaceSlider("Hatch Spacing (px)", MIN_SPACING_PX, MAX_SPACING_PX, 0.1);
+  const circleSpacingSlider = createFaceSlider("Circle Spacing (px, 0 = none)", 0, MAX_SPACING_PX, 0.1);
   const hatchColorLabel = document.createElement("label");
   hatchColorLabel.textContent = "Hatch Color (optional, supports rgba)";
   hatchColorLabel.style.cssText = "display:block;font-size:12px;color:#d2dbe7;margin-bottom:4px;";
@@ -1025,7 +1034,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
 
   const applyToBinBtn = document.createElement("button");
   applyToBinBtn.type = "button";
-  applyToBinBtn.textContent = "Category-linked";
+  applyToBinBtn.textContent = "Linked to its level";
   applyToBinBtn.style.cssText = "padding:7px 10px;border-radius:999px;border:1px solid rgba(255,255,255,0.22);background:rgba(214,166,95,0.2);color:#f7ead6;font-size:12px;cursor:pointer;";
   applyToBinBtn.disabled = true;
 
@@ -1052,9 +1061,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     if (!face) {
       return null;
     }
-    const normalization = buildFaceBrightnessNormalization(labParsedScene.faces);
-    const normalizedBrightness = normalizeFaceBrightness(faceStudioBrightness(face), normalization);
-    return profileBinIndexFromBrightness(normalizedBrightness);
+    return assignToneLevels(labParsedScene.faces).get(face);
   }
 
   function selectedFaceBinEntry(side) {
@@ -1070,7 +1077,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     if (!labParsedScene?.faces || !labState?.studioState?.sides || !labState?.brightnessProfile?.bins) {
       return;
     }
-    const normalization = buildFaceBrightnessNormalization(labParsedScene.faces);
+    const levelBySide = assignToneLevels(labParsedScene.faces);
     for (const side of labState.studioState.sides) {
       if (side.target !== "face") {
         continue;
@@ -1079,8 +1086,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
       if (!face) {
         continue;
       }
-      const normalizedBrightness = normalizeFaceBrightness(faceStudioBrightness(face), normalization);
-      const bin = profileBinIndexFromBrightness(normalizedBrightness);
+      const bin = levelBySide.get(face);
       const bucket = labState.brightnessProfile.bins.find((row) => Number(row?.bin) === bin);
       if (!bucket) {
         continue;
@@ -1097,21 +1103,21 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     if (!side) {
       faceTitle.textContent = "Selected face: none";
       faceBrightnessInfo.textContent = "Brightness: n/a";
-      faceBinInfo.textContent = "Brightness category: n/a";
+      faceBinInfo.textContent = "Tone level: n/a";
       return;
     }
     faceTitle.textContent = `Selected face: ${side.id}`;
     const brightness = selectedSideBrightness(side.id);
     faceBrightnessInfo.textContent = Number.isFinite(brightness)
-      ? `Brightness: ${brightness.toFixed(3)} (0=bright, 1=dark)`
+      ? `Brightness: ${brightness.toFixed(3)} (1 = faces the light, 0 = faces away)`
       : "Brightness: n/a";
     const { bin, row } = selectedFaceBinEntry(side);
     const binLinked = side.target === "face" && Number.isInteger(bin) && !!row;
     if (!binLinked) {
-      faceBinInfo.textContent = "Brightness category: n/a";
+      faceBinInfo.textContent = "Tone level: n/a";
       return;
     }
-    faceBinInfo.textContent = `Brightness category: ${bin * 10}-${(bin + 1) * 10}`;
+    faceBinInfo.textContent = `Tone level: ${bin + 1} (${TONE_LEVELS[bin].name})`;
   }
 
   faceModeSelect.addEventListener("change", () => {
@@ -1204,7 +1210,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   });
 
   applyToBinBtn.addEventListener("click", () => {
-    updateStatus("Hatch lab", "Selected sides are always category-linked. Edit the category controls directly.");
+    updateStatus("Hatch lab", "Selected sides always follow their tone level. Edit the level controls directly.");
   });
 
   faceSection.appendChild(faceTitle);
@@ -1214,13 +1220,13 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   const brightnessBinsSection = document.createElement("div");
   const brightnessBinsInfo = document.createElement("div");
   brightnessBinsInfo.style.cssText = "font-size:11px;color:#9aa7b7;margin-bottom:8px;";
-  brightnessBinsInfo.textContent = "Edit hatching per brightness category (0-10 ... 90-100).";
+  brightnessBinsInfo.textContent = "Edit the hatching of each tone level.";
 
   const brightnessBinChips = document.createElement("div");
   brightnessBinChips.style.cssText = "display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:10px;";
 
   const brightnessBinModeLabel = document.createElement("label");
-  brightnessBinModeLabel.textContent = "Bin Hatch Mode";
+  brightnessBinModeLabel.textContent = "Level Hatch Mode";
   brightnessBinModeLabel.style.cssText = "display:block;font-size:12px;color:#d2dbe7;margin-bottom:4px;";
   const brightnessBinModeSelect = document.createElement("select");
   brightnessBinModeSelect.style.cssText = "width:100%;margin-bottom:8px;background:#111822;color:#edf2f7;border:1px solid rgba(255,255,255,0.22);border-radius:6px;padding:6px;";
@@ -1231,11 +1237,11 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     brightnessBinModeSelect.appendChild(option);
   });
 
-  const brightnessBinSpacing = createFaceSlider("Bin Hatch Spacing", 0.2, 2.0, 0.05);
-  const brightnessBinCircleSpacing = createFaceSlider("Bin Circle Spacing", 0.2, 2.0, 0.05);
+  const brightnessBinSpacing = createFaceSlider("Level Hatch Spacing (px)", MIN_SPACING_PX, MAX_SPACING_PX, 0.1);
+  const brightnessBinCircleSpacing = createFaceSlider("Level Circle Spacing (px, 0 = none)", 0, MAX_SPACING_PX, 0.1);
 
   const brightnessBinColorLabel = document.createElement("label");
-  brightnessBinColorLabel.textContent = "Bin Hatch Color";
+  brightnessBinColorLabel.textContent = "Level Hatch Color";
   brightnessBinColorLabel.style.cssText = "display:block;font-size:12px;color:#d2dbe7;margin-bottom:4px;";
   const brightnessBinColorControls = document.createElement("div");
   brightnessBinColorControls.style.cssText = "display:flex;align-items:center;gap:10px;margin-bottom:10px;";
@@ -1257,11 +1263,11 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   brightnessBinActions.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;";
   const saveBinsBtn = document.createElement("button");
   saveBinsBtn.type = "button";
-  saveBinsBtn.textContent = "Save Brightness Bins";
+  saveBinsBtn.textContent = "Save Tone Levels";
   saveBinsBtn.style.cssText = "padding:7px 10px;border-radius:999px;border:1px solid rgba(255,255,255,0.22);background:rgba(255,255,255,0.08);color:#e6eef8;font-size:12px;cursor:pointer;";
   const loadBinsBtn = document.createElement("button");
   loadBinsBtn.type = "button";
-  loadBinsBtn.textContent = "Load Brightness Bins";
+  loadBinsBtn.textContent = "Load Tone Levels";
   loadBinsBtn.style.cssText = "padding:7px 10px;border-radius:999px;border:1px solid rgba(255,255,255,0.22);background:rgba(255,255,255,0.08);color:#e6eef8;font-size:12px;cursor:pointer;";
   brightnessBinActions.appendChild(saveBinsBtn);
   brightnessBinActions.appendChild(loadBinsBtn);
@@ -1305,10 +1311,11 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     redrawSketch();
   }
 
-  for (let bin = 0; bin < 10; bin += 1) {
+  for (let bin = 0; bin < TONE_LEVELS.length; bin += 1) {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.textContent = `${bin * 10}-${(bin + 1) * 10}`;
+    btn.textContent = String(bin + 1);
+    btn.title = TONE_LEVELS[bin].name;
     btn.style.cssText = "padding:6px 6px;border-radius:8px;border:1px solid rgba(255,255,255,0.22);background:rgba(255,255,255,0.06);color:#d2dbe7;font-size:11px;cursor:pointer;";
     btn.addEventListener("click", () => {
       selectedBrightnessBin = bin;
@@ -1358,7 +1365,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
 
   saveBinsBtn.addEventListener("click", () => {
     const ok = saveBrightnessProfileToStorage(labState.brightnessProfile);
-    updateStatus("Hatch lab", ok ? "Brightness bins saved." : "Could not save brightness bins.");
+    updateStatus("Hatch lab", ok ? "Tone levels saved." : "Could not save tone levels.");
   });
 
   loadBinsBtn.addEventListener("click", () => {
@@ -1367,7 +1374,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     refreshBrightnessBinControls();
     refreshFaceControls();
     redrawSketch();
-    updateStatus("Hatch lab", "Brightness bins loaded.");
+    updateStatus("Hatch lab", "Tone levels loaded.");
   });
 
   brightnessBinsSection.appendChild(brightnessBinsInfo);
@@ -1433,7 +1440,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
       return null;
     }
     return {
-      v: 3,
+      v: STUDIO_PAYLOAD_VERSION,
       s: labState.studioState.selectedFaceId,
       d: labState.studioState.sides.map((side) => ({
         id: side.id,
@@ -1711,7 +1718,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     ];
     if (labState.studioState) {
       const payload = {
-        v: 3,
+        v: STUDIO_PAYLOAD_VERSION,
         s: labState.studioState.selectedFaceId,
         d: labState.studioState.sides.map((side) => ({
           id: side.id,
@@ -1981,7 +1988,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   const sideAccordion = createAccordion("Selected Side", true);
   sideAccordion.content.appendChild(faceSection);
 
-  const brightnessBinsAccordion = createAccordion("Brightness Bins", true);
+  const brightnessBinsAccordion = createAccordion("Tone Levels", true);
   brightnessBinsAccordion.content.appendChild(brightnessBinsSection);
 
   const paperAccordion = createAccordion("Paper", false);
@@ -2003,7 +2010,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   sceneSection.appendChild(appearanceAccordion.details);
   sceneSection.appendChild(presetAccordion.details);
   sceneSection.appendChild(actionsAccordion.details);
-  // Brightness Bins is the primary hatch-authoring surface.
+  // Tone Levels is the primary hatch-authoring surface.
   // Keep the embedded Hatching Debug tab available for preview only.
 
   pane.appendChild(title);
@@ -2125,6 +2132,7 @@ function finalizeReleaseArtwork(reason = "settled") {
     const svg = new Artwork(DEFAULT_LOOK).toSvg(drawing);
     window.lastCamogliSvgMarkup = svg;
     window.lastCamogliDrawing = drawing;
+    window.lastCamogliLook = DEFAULT_LOOK;
 
     if (container) {
       const host = document.createElement("div");

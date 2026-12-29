@@ -20,6 +20,7 @@ python3 -m http.server 3301
 - Studio: `http://localhost:3301/camogli-3d.html`
 - Release render inside the studio shell: `http://localhost:3301/camogli-3d.html?release=1&hash=0x<64 hex characters>`
 - Paper texture lab: `http://localhost:3301/debugPaperBackground.html`
+- Brightness debug view: `http://localhost:3301/debugBrightness.html?hash=0x<64 hex characters>`
 
 Without a `hash`, the page picks a random one on every load.
 
@@ -51,9 +52,9 @@ The studio advances physics in real time, so the same hash can settle slightly d
 
 ## Standard look
 
-The default look is defined once and used by the studio and the release render: `STANDARD_HATCHING` in `hatchingRules.js`, `STANDARD_PAPER` in `background.js`, and `DEFAULT_LOOK` in `camogli-3d.js`, which adds frame, background and noise and applies the URL parameters. Hatch mode and spacing of each face follow from its brightness (`studioDefaultHatchMode`, `studioDefaultSpacingForBrightness`), so they work for every hash.
+The default look is defined once and used by the studio and the release render: `STANDARD_HATCHING` in `hatchingRules.js`, `STANDARD_PAPER` in `background.js`, and `DEFAULT_LOOK` in `camogli-3d.js`, which adds frame, background and noise and applies the URL parameters. The hatching of each side follows from its tone level (see below), so it works for every hash.
 
-The parameters from the studio's "Copy Studio + Paper Params" button override these defaults when they are added to the URL. The exception is the per-face list (`studio=`): its ids belong to one composition, and the renderer takes face hatching from the brightness bins instead.
+The parameters from the studio's "Copy Studio + Paper Params" button override these defaults when they are added to the URL. The exception is the per-face list (`studio=`): its ids belong to one composition, and the renderer takes face hatching from the tone levels instead.
 
 The studio preset "Scott Default" is always built from these defaults. Save your own variants under another name.
 
@@ -67,20 +68,32 @@ Drop shadows are computed from the geometry and the key light (`buildSceneShadow
 
 The result is a list of plain areas: `{ target, polygon, holes }`, which `Scene.capture()` hands over as `Area` objects; `target` is the floor or one side of one cube. A shadow on a cube is drawn right after its side, so nearer cubes still cover it. The sketch and the collector view fill the areas dark (`SHADOW_FILLS`). `?shadowStyle=color` fills them green on the floor and red on cubes, `?shadowStyle=hatch` hatches them. The style applies to every export. In the studio, the checkbox "green and red" under "Drop shadows" switches to the coloured style.
 
+## Brightness of the sides
+
+Every cube side gets one of five tone levels (`TONE_LEVELS` in `hatchingRules.js`), and the drop shadows are darker than all of them.
+
+1. The brightness of a side says only how far it is turned to the key light, so sides in the shade differ from each other, too. Shadows of other cubes are not part of it; they are drawn as drop shadows.
+2. `assignToneLevels` picks the level from fixed limits, so a level means the same in every drawing. The visible sides of one cube never share a level: if two would, the one that is turned away further gets the next darker level.
+3. A level sets the distance of the strokes in pixels, independent of the size of the side, because the distance decides the tone. It grows with the stroke width, so `hatchWidth` changes the character of the drawing and the tones only a little.
+4. The two lightest levels also have their outline drawn, so that they stay visible on the paper.
+
+`debugBrightness.html?hash=0x...` shows the result for a hash: the drawing, the level of every side, the darkness that sides and shadows really have in the finished drawing, and checks whether the steps are clear. It passes all URL parameters on to the collector view. Use it after every change of levels, strokes or paper.
+
 ## Files
 
 - `index.html`: collector view and ABX entry document (release mode, no UI).
 - `camogli-3d.html`: studio shell and controls UI.
 - `camogli-3d.js`: the application: animation loop, collector view, studio UI, exports and saved settings.
 - `scene.js`: the class `Scene` with the cubes, physics, camera and lights. `capture()` returns what the camera sees as a list of areas.
-- `visibleSides.js`, `dropShadows.js`: which parts of the cube sides are visible and how bright they are, and where shadows fall.
+- `visibleSides.js`, `dropShadows.js`: which parts of the cube sides are visible and how far they are turned to the light, and where shadows fall.
 - `sceneGeometry.js`, `clipping.js`: shape and projection of the cubes, and polygon clipping, for the two files above.
 - `artwork.js`: the class `Artwork`, the only renderer. It puts paper, shadows, sides and frame in order and writes the SVG.
 - `background.js`: the class `Background`, the paper.
 - `area.js`: the class `Area`, a visible piece of a cube side or a drop shadow. Both are the same class with different data.
 - `hatching.js`: the class `Hatching`, which fills one polygon with strokes and small circles.
 - `stroke.js`: the class `Stroke`, one stroke as if drawn by hand.
-- `hatchingRules.js`: the standard hatching and the rules that derive the hatching of an area from its brightness.
+- `hatchingRules.js`: the standard hatching, the scale of tone levels, and the rule that picks a level for every side.
+- `debugBrightness.html` + `debugBrightness.js`: shows and measures the brightness of sides and shadows.
 - `polygon.js`: plane geometry for the hatching.
 - `drawingUtils.js`: seeded randomness, colour checks and SVG point lists for the drawing modules.
 - `seed.js`: hash, PRNG, features.

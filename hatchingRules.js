@@ -1,10 +1,7 @@
-// The hatching look: the standard values, and the rules that derive the settings
-// of an area's hatching from its brightness.
-//
-// Mind the direction: the brightness that is computed here and that the profile
-// refers to is 0 for the lightest side and 1 for the darkest.
+// The hatching look: the standard values, the scale of tones for the cube sides,
+// and the rules that pick a tone for every side.
 
-import { clamp01, grayHexFromTone, sanitizeSvgColor } from "./drawingUtils.js";
+import { sanitizeSvgColor } from "./drawingUtils.js";
 
 // Standard hatching look, used by the collector view and the studio.
 export const STANDARD_HATCHING = {
@@ -19,158 +16,92 @@ export const STANDARD_HATCHING = {
   circleJitter: 1.0,
 };
 
-function faceToneFromLight(face) {
-  // Keep global tone mostly driven by shading; localized cast shadows are added as overlays.
-  return clamp01(0.3 + face.brightness * 0.68 - face.shadowStrength * 0.1);
+const INK_COLOR = "#0f0f0f";
+// Closer lines would merge into a black area and make the file huge.
+export const MIN_SPACING_PX = 1;
+
+// The scale of tones, from the lightest to the darkest side. `minBrightness` is
+// where a level begins (see Area.brightness), spacings are in pixels at the
+// hatch width 1 and grow with it, so that wider strokes give nearly the same tone; a circle spacing
+// of 0 means no circles. The steps
+// are chosen by the tone they give in the finished drawing, which
+// debugBrightness.html measures: check there after every change.
+export const TONE_LEVELS = [
+  { name: "lightest", minBrightness: 0.92, hatchMode: "single", hatchSpacing: 24, circleSpacing: 0, edges: true },
+  { name: "light", minBrightness: 0.75, hatchMode: "single", hatchSpacing: 6.5, circleSpacing: 0, edges: true },
+  { name: "medium", minBrightness: 0.58, hatchMode: "cross", hatchSpacing: 6, circleSpacing: 0, edges: false },
+  { name: "dark", minBrightness: 0.4, hatchMode: "cross", hatchSpacing: 3.8, circleSpacing: 0, edges: false },
+  { name: "darkest", minBrightness: 0, hatchMode: "cross", hatchSpacing: 2.6, circleSpacing: 5, edges: false },
+];
+
+function levelFromBrightness(brightness) {
+  return TONE_LEVELS.findIndex(({ minBrightness }) => brightness >= minBrightness);
 }
 
-export function studioDefaultHatchMode(brightness) {
-  if (brightness <= 0.1) return "none";
-  return brightness > 0.5 ? "cross" : "single";
-}
-
-export function studioDefaultSpacingForBrightness(brightness) {
-  if (brightness <= 0.1) return 2.0;
-  if (brightness <= 0.2) return 2.0;
-  if (brightness <= 0.3) return 1.8;
-  if (brightness <= 0.4) return 1.6;
-  if (brightness <= 0.5) return 1.4;
-  if (brightness <= 0.6) return 1.2;
-  if (brightness <= 0.7) return 1.0;
-  if (brightness <= 0.8) return 0.8;
-  if (brightness <= 0.91) return 0.9;
-  return 0.5;
-}
-
-export function createDefaultBrightnessProfile() {
-  const bins = [];
-  for (let bin = 0; bin < 10; bin += 1) {
-    const mid = (bin + 0.5) / 10;
-    bins.push({
-      bin,
-      hatchMode: studioDefaultHatchMode(mid),
-      hatchSpacing: studioDefaultSpacingForBrightness(mid),
-      circleSpacing: studioDefaultSpacingForBrightness(mid),
-      hatchColor: null,
-    });
-  }
-  return {
-    version: 1,
-    bins,
-  };
-}
-
-export function profileBinIndexFromBrightness(brightness) {
-  const normalized = clamp01(Number(brightness) || 0);
-  return Math.max(0, Math.min(9, Math.floor(Math.min(0.999999, normalized) * 10)));
-}
-
-function getBrightnessProfileBucket(profile, brightness) {
-  if (!profile || !Array.isArray(profile.bins)) {
-    return null;
-  }
-  const bin = profileBinIndexFromBrightness(brightness);
-  for (const row of profile.bins) {
-    if (Number(row?.bin) === bin) {
-      return row;
+// Picks a level for every side and returns a Map from side to index in
+// TONE_LEVELS. The sides of one cube always get different levels, in the order of
+// their brightness, because that contrast makes the cube look solid.
+export function assignToneLevels(sides) {
+  const levelBySide = new Map();
+  for (const cubeIndex of new Set(sides.map((side) => side.target.cubeIndex))) {
+    const pieces = sides.filter((side) => side.target.cubeIndex === cubeIndex);
+    // Several pieces of the same side share one brightness.
+    const byBrightness = [...new Map(pieces.map((piece) => [piece.target.faceName, piece.brightness]))]
+      .sort(([, a], [, b]) => b - a);
+    const levels = byBrightness.map(([, brightness]) => levelFromBrightness(brightness));
+    for (let i = 1; i < levels.length; i += 1) {
+      levels[i] = Math.max(levels[i], levels[i - 1] + 1);
     }
+    // Move back up what ran past the darkest level; a camera sees at most three sides.
+    for (let i = levels.length - 1; i >= 0; i -= 1) {
+      levels[i] = Math.min(levels[i], TONE_LEVELS.length - levels.length + i);
+    }
+    const levelByFace = new Map(byBrightness.map(([faceName], i) => [faceName, levels[i]]));
+    pieces.forEach((piece) => levelBySide.set(piece, levelByFace.get(piece.target.faceName)));
   }
-  return null;
+  return levelBySide;
 }
 
-export function faceStudioBrightness(face) {
-  // Use perceived face tone + cast shadow to avoid under-hatching bright-but-occluded faces.
-  const toneDarkness = 1 - clamp01(faceToneFromLight(face));
-  const shadowBoost = clamp01(face.shadowStrength || 0) * 0.32;
-  return clamp01(toneDarkness + shadowBoost);
-}
-
-export function buildFaceBrightnessNormalization(faces) {
-  const values = (faces || [])
-    .map((face) => faceStudioBrightness(face))
-    .filter((value) => Number.isFinite(value));
-  if (values.length === 0) {
-    return {
-      min: 0,
-      max: 1,
-      range: 1,
-      enabled: false,
-    };
-  }
-  let min = values[0];
-  let max = values[0];
-  for (let index = 1; index < values.length; index += 1) {
-    const value = values[index];
-    if (value < min) min = value;
-    if (value > max) max = value;
-  }
-  const range = max - min;
+// What the studio can tune: mode, spacings and colour of every level.
+export function createDefaultBrightnessProfile() {
   return {
-    min,
-    max,
-    range,
-    enabled: range > 1e-5,
+    version: 2,
+    bins: TONE_LEVELS.map(({ hatchMode, hatchSpacing, circleSpacing }, bin) => (
+      { bin, hatchMode, hatchSpacing, circleSpacing, hatchColor: null }
+    )),
   };
-}
-
-export function normalizeFaceBrightness(value, normalization) {
-  const clamped = clamp01(value);
-  if (!normalization?.enabled) {
-    return clamped;
-  }
-  return clamp01((clamped - normalization.min) / normalization.range);
 }
 
 // Hatching of the drop shadows, by the surface they fall on. Only used by the
 // shadow style "hatch".
-export const SHADOW_LOOKS = {
-  floor: { brightness: 0.12, spacing: 0.85 },
-  cube: { brightness: 0.08, spacing: 0.75 },
-};
+const SHADOW_SPACINGS = { floor: 4.5, cube: 4 };
 
 export function defaultShadowHatching(shadow) {
-  const { spacing } = SHADOW_LOOKS[shadow.target.kind];
-  return { hatchMode: "cross", hatchSpacing: spacing, circleSpacing: spacing, hatchColor: null };
+  return { hatchMode: "cross", hatchSpacing: SHADOW_SPACINGS[shadow.target.kind], circleSpacing: 0, hatchColor: null };
 }
 
-const HATCH_MODES = ["none", "single", "cross"];
-
-function firstSpacing(...candidates) {
-  return Math.max(0.2, Math.min(2.0, candidates.map(Number).find(Number.isFinite)));
-}
-
-// Settings for Hatching, derived from the brightness of an area. `override` wins
-// over the brightness profile, which wins over the defaults.
-export function hatchingSettingsForArea(area, look, { normalization = null, override = null, profile = null } = {}) {
-  const brightness = normalizeFaceBrightness(faceStudioBrightness(area), normalization);
-  const bucket = getBrightnessProfileBucket(profile, brightness);
-  const defaultSpacing = studioDefaultSpacingForBrightness(brightness);
-  const mode = [override?.hatchMode, bucket?.hatchMode].find((candidate) => HATCH_MODES.includes(candidate))
-    || studioDefaultHatchMode(brightness);
+// Settings for Hatching. `row` holds what differs between areas: hatchMode,
+// hatchSpacing, circleSpacing, hatchColor and edges.
+export function hatchingSettings(row, look) {
+  const strokeWidth = Math.max(0.8, look.hatchWidth);
+  const spacingInPixels = (spacing) => Math.max(MIN_SPACING_PX, spacing) * strokeWidth;
   return {
-    mode,
-    spacing: firstSpacing(override?.hatchSpacing, bucket?.hatchSpacing, defaultSpacing),
-    spacingFactor: 1.35 - brightness * 0.95,
+    mode: row.hatchMode,
+    spacing: spacingInPixels(row.hatchSpacing),
+    edges: Boolean(row.edges),
     edgeInset: look.hatchEdgeInset !== null
       ? Math.max(0, look.hatchEdgeInset)
       : Math.max(2.0, look.hatchWidth * 1.3 + look.hatchJitter * 0.9),
     trimRatio: look.hatchTrimRatio,
     minVisible: look.hatchMinVisible,
     stroke: {
-      color: sanitizeSvgColor(override?.hatchColor, "")
-        || sanitizeSvgColor(bucket?.hatchColor, "")
-        || grayHexFromTone(clamp01(0.04 + faceToneFromLight(area) * 0.03)),
-      width: Math.max(0.8, look.hatchWidth),
+      color: sanitizeSvgColor(row.hatchColor, INK_COLOR),
+      width: strokeWidth,
       jitter: Math.max(0.25, look.hatchJitter),
       bend: Math.abs(look.hatchBend) < 0.01 ? (look.hatchBend < 0 ? -0.03 : 0.03) : look.hatchBend,
     },
-    circles: brightness > 0.8
-      ? {
-        spacing: firstSpacing(override?.circleSpacing, bucket?.circleSpacing, defaultSpacing),
-        spacingFactor: Math.max(0.6, 1.2 - (brightness - 0.8) * 2.5),
-        radius: look.circleRadius,
-        jitter: look.circleJitter,
-      }
+    circles: row.circleSpacing > 0
+      ? { spacing: spacingInPixels(row.circleSpacing), radius: look.circleRadius, jitter: look.circleJitter }
       : null,
   };
 }

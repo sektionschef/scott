@@ -3,34 +3,32 @@
 
 import { pointsToSvgString } from "./drawingUtils.js";
 import { Hatching } from "./hatching.js";
-import { SHADOW_LOOKS } from "./hatchingRules.js";
 
 // - layer: "side" or "shadow"
 // - id: identifies the area in the studio and in its URL parameters
 // - target: the surface it lies on, { kind: "floor" } or
 //   { kind: "cube", cubeIndex, faceName }
 // - polygon, holes: outline in drawing coordinates
-// - brightness, shadowStrength: light on the area, from 0 to 1
+// - brightness: how far a side is turned to the key light, from 0 (away) to 1;
+//   null for a drop shadow
 export class Area {
-  constructor({ layer, id, target, polygon, holes = [], brightness, shadowStrength }) {
+  constructor({ layer, id, target, polygon, holes = [], brightness = null }) {
     this.layer = layer;
     this.id = id;
     this.target = target;
     this.polygon = polygon;
     this.holes = holes;
     this.brightness = brightness;
-    this.shadowStrength = shadowStrength;
   }
 
   // `index` is the position among all visible pieces of sides.
-  static side({ cubeIndex, faceName, polygon, brightness, shadowStrength }, index) {
+  static side({ cubeIndex, faceName, polygon, brightness }, index) {
     return new Area({
       layer: "side",
       id: `face:${cubeIndex}:${faceName}:${index}`,
       target: { kind: "cube", cubeIndex, faceName },
       polygon,
       brightness,
-      shadowStrength,
     });
   }
 
@@ -42,8 +40,6 @@ export class Area {
       target,
       polygon,
       holes,
-      brightness: SHADOW_LOOKS[target.kind].brightness,
-      shadowStrength: 1,
     });
   }
 

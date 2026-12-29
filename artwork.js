@@ -4,11 +4,12 @@
 
 import { Background } from "./background.js";
 import {
-  buildFaceBrightnessNormalization,
+  assignToneLevels,
   createDefaultBrightnessProfile,
   defaultShadowHatching,
-  hatchingSettingsForArea,
+  hatchingSettings,
   STANDARD_HATCHING,
+  TONE_LEVELS,
 } from "./hatchingRules.js";
 import { pointsToSvgString, sanitizeHexColor, withSeededMathRandom } from "./drawingUtils.js";
 
@@ -20,17 +21,17 @@ export const EXPORT_BACKGROUND_COLOR = "#121212";
 // The style "color" fills them green on the floor and red on cubes, "hatch"
 // hatches them.
 export const SHADOW_STYLES = ["dark", "color", "hatch"];
-const SHADOW_FILL_OPACITY = 0.55;
 const SHADOW_FILLS = {
-  dark: { floor: "#141414", cube: "#141414" },
-  color: { floor: "#1f8a4c", cube: "#c22f2a" },
+  // Opaque enough to be darker than the darkest side, even on the lightest one.
+  dark: { floor: "#141414", cube: "#141414", opacity: 0.85 },
+  color: { floor: "#1f8a4c", cube: "#c22f2a", opacity: 0.55 },
 };
 // Outline of the sides in the face style "flat".
 const FLAT_OUTLINE = { color: "#151515", opacity: 0.36, width: 0.85 };
 
 // `look` holds everything that can be tuned; missing entries use the standard:
 // - hatching: strokes and circles, including `hatchSeed`
-// - brightnessProfile: hatch mode, spacing and colour per brightness range
+// - brightnessProfile: hatch mode, spacing and colour per tone level
 // - paper: options of Background
 // - appearance: frame, background and noise
 // - shadowStyle: one of SHADOW_STYLES
@@ -84,9 +85,9 @@ export class Artwork {
     const background = this.background.toSvgParts(width, height);
     const frame = buildSvgFrameParts(width, height, "artworkFrame", this.appearance);
     const noise = buildSvgNoiseLayer(width, height, "artwork", this.appearance);
-    const normalization = buildFaceBrightnessNormalization(faces);
+    const levelBySide = assignToneLevels(faces);
     const areas = orderAreas(faces, shadows)
-      .map((area) => area.toSvg(this.lookOf(area, normalization), buildSelectionOverlay(area, selection)))
+      .map((area) => area.toSvg(this.lookOf(area, levelBySide), buildSelectionOverlay(area, selection)))
       .join("");
 
     return `<defs>${background.defs}${frame.defs}${noise.defs}</defs>${frame.background}${frame.before}`
@@ -94,24 +95,26 @@ export class Artwork {
       + `${noise.content}${frame.after}${frame.overlay}`;
   }
 
-  lookOf(area, normalization) {
-    return area.layer === "shadow" ? this.shadowLook(area) : this.sideLook(area, normalization);
+  lookOf(area, levelBySide) {
+    return area.layer === "shadow" ? this.shadowLook(area) : this.sideLook(levelBySide.get(area));
   }
 
-  sideLook(side, normalization) {
+  sideLook(level) {
     const fill = { color: this.background.color, opacity: 1 };
     if (this.faceStyle === "flat") {
       return { fill, outline: FLAT_OUTLINE };
     }
-    return { fill, hatching: hatchingSettingsForArea(side, this.hatching, { normalization, profile: this.brightnessProfile }) };
+    const row = { ...this.brightnessProfile.bins[level], edges: TONE_LEVELS[level].edges };
+    return { fill, hatching: hatchingSettings(row, this.hatching) };
   }
 
   shadowLook(shadow) {
     if (this.shadowStyle !== "hatch") {
-      return { fill: { color: SHADOW_FILLS[this.shadowStyle][shadow.target.kind], opacity: SHADOW_FILL_OPACITY } };
+      const fills = SHADOW_FILLS[this.shadowStyle];
+      return { fill: { color: fills[shadow.target.kind], opacity: fills.opacity } };
     }
-    const override = this.sideById.get(shadow.id) || defaultShadowHatching(shadow);
-    return { hatching: hatchingSettingsForArea(shadow, this.hatching, { override, profile: this.brightnessProfile }) };
+    const row = this.sideById.get(shadow.id) || defaultShadowHatching(shadow);
+    return { hatching: hatchingSettings(row, this.hatching) };
   }
 }
 
