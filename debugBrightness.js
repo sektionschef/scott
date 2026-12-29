@@ -37,7 +37,8 @@ function openHash(hash) {
 function runCollectorView() {
   const frame = document.createElement("iframe");
   frame.title = "Collector view";
-  frame.src = `index.html?${params}`;
+  // Without the live view of the falling cubes, the drawing is ready sooner.
+  frame.src = `index.html?${new URLSearchParams([...params, ["liveView", "0"]])}`;
   stage.replaceChildren(frame);
   return new Promise((resolve) => {
     const timer = window.setInterval(() => {
@@ -253,7 +254,7 @@ async function main() {
   });
   document.getElementById("randomButton").addEventListener("click", () => openHash(randomHash()));
 
-  details.textContent = "The cubes are falling. The measurement starts when they have settled, after about 15 seconds.";
+  details.textContent = "Computing the drawing. This takes a few seconds.";
   const { svg, drawing, look } = await runCollectorView();
   const levelBySide = assignToneLevels(drawing.faces);
   const rows = (await measureTones(svg, drawing)).map((row, index) => (

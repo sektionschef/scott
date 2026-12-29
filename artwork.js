@@ -11,6 +11,7 @@ import {
   STANDARD_HATCHING,
   TONE_LEVELS,
 } from "./hatchingRules.js";
+import { measure } from "./timings.js";
 import { pointsToSvgString, sanitizeHexColor, withSeededMathRandom } from "./drawingUtils.js";
 
 // Width of the white frame around the picture.
@@ -59,7 +60,7 @@ export class Artwork {
   toSvg(drawing) {
     const svgNode = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     this.drawInto(svgNode, drawing);
-    return new XMLSerializer().serializeToString(svgNode);
+    return measure("svg output", () => new XMLSerializer().serializeToString(svgNode));
   }
 
   // Draws into an <svg> element of the page. With `selection`, which is
@@ -70,7 +71,10 @@ export class Artwork {
     svgNode.setAttribute("viewBox", `0 0 ${width} ${height}`);
     svgNode.setAttribute("width", String(width));
     svgNode.setAttribute("height", String(height));
-    svgNode.innerHTML = withSeededMathRandom(this.hatching.hatchSeed, () => this.buildContent(drawing, selection));
+    const content = withSeededMathRandom(this.hatching.hatchSeed, () => this.buildContent(drawing, selection));
+    measure("svg output", () => {
+      svgNode.innerHTML = content;
+    });
 
     if (selection) {
       svgNode.querySelectorAll("[data-face-hit='1']").forEach((node) => {
@@ -83,13 +87,13 @@ export class Artwork {
   // their shadows, paper texture, noise, frame.
   buildContent(drawing, selection) {
     const { width, height, faces, shadows } = drawing;
-    const background = this.background.toSvgParts(width, height);
+    const background = measure("background", () => this.background.toSvgParts(width, height));
     const frame = buildSvgFrameParts(width, height, "artworkFrame", this.appearance);
     const noise = buildSvgNoiseLayer(width, height, "artwork", this.appearance);
     const levelBySide = assignToneLevels(faces);
-    const areas = orderAreas(faces, shadows)
+    const areas = measure("hatching", () => orderAreas(faces, shadows)
       .map((area) => area.toSvg(this.lookOf(area, levelBySide), buildSelectionOverlay(area, selection)))
-      .join("");
+      .join(""));
 
     return `<defs>${background.defs}${frame.defs}${noise.defs}</defs>${frame.background}${frame.before}`
       + `<g id="paperAgedArtwork">${background.paper}${areas}${background.texture}</g>`
