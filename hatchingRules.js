@@ -5,17 +5,17 @@ import { sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
 
 // Standard hatching look, used by the collector view and the studio.
 export const STANDARD_HATCHING = {
-  hatchWidth: 1.0,
-  hatchJitter: 1.85,
+  hatchWidth: 1.6,
+  hatchJitter: 1.1,
   // The side of the bend is random, so only its size counts.
   hatchBend: 0.02,
   hatchWholePixels: true,
   hatchSeed: 1,
   hatchEdgeInset: null,
-  hatchTrimRatio: 0.06,
-  hatchMinVisible: 0,
-  circleRadius: 0.25,
-  circleJitter: 0.9,
+  hatchTrimRatio: 0.16,
+  hatchMinVisible: 3.5,
+  circleRadius: 0.5,
+  circleJitter: 0.5,
 };
 
 // The numbers of STANDARD_HATCHING that can be tuned, for the controls of the studio
@@ -33,7 +33,8 @@ export const HATCHING_CONTROLS = [
   { key: "circleJitter", group: "circles", label: "Circle stray", min: 0, max: 0.9, step: 0.05, digits: 2 },
 ];
 
-export const INK_COLOR = "#0f0f0f";
+// Not quite opaque, so that crossing strokes are darker where they meet.
+export const INK_COLOR = "#121212a6";
 // Closer lines would merge into a black area and make the file huge.
 export const MIN_SPACING_PX = 1;
 // Largest spacing that can be set, in pixels.
@@ -49,11 +50,11 @@ export const MIN_TONE_STEP = 0.03;
 // are chosen by the tone they give in the finished drawing, which
 // debugBrightness.html measures: check there after every change.
 export const TONE_LEVELS = [
-  { name: "lightest", minBrightness: 0.92, hatchMode: "single", hatchSpacing: 24, circleSpacing: 0, edges: true },
-  { name: "light", minBrightness: 0.75, hatchMode: "single", hatchSpacing: 6.5, circleSpacing: 0, edges: true },
-  { name: "medium", minBrightness: 0.58, hatchMode: "cross", hatchSpacing: 6, circleSpacing: 0, edges: false },
-  { name: "dark", minBrightness: 0.4, hatchMode: "cross", hatchSpacing: 3.8, circleSpacing: 0, edges: false },
-  { name: "darkest", minBrightness: 0, hatchMode: "cross", hatchSpacing: 2.6, circleSpacing: 5, edges: false },
+  { name: "lightest", minBrightness: 0.92, hatchMode: "single", hatchSpacing: 25, circleSpacing: 0, edges: true },
+  { name: "light", minBrightness: 0.75, hatchMode: "single", hatchSpacing: 10, circleSpacing: 0, edges: true },
+  { name: "medium", minBrightness: 0.58, hatchMode: "single", hatchSpacing: 3, circleSpacing: 0, edges: false },
+  { name: "dark", minBrightness: 0.4, hatchMode: "cross", hatchSpacing: 3, circleSpacing: 0, edges: false },
+  { name: "darkest", minBrightness: 0, hatchMode: "cross", hatchSpacing: 3, circleSpacing: 3, edges: false },
 ];
 
 function levelFromBrightness(brightness) {
@@ -122,7 +123,7 @@ export function hatchingToParams(hatching) {
 
 // The tone levels as the URL parameter `levels`: mode, line spacing, circle spacing
 // and, if it differs from the standard, the ink of every level, such as
-// "single_24_0,single_6.5_0,cross_6_0,cross_3.8_0,cross_2.6_5_#203040".
+// "single_25_0,single_10_0,single_3_0,cross_3_0,cross_3_3_#203040".
 export function encodeLevels({ bins }) {
   return bins
     .map(({ hatchMode, hatchSpacing, circleSpacing, hatchColor }) => (
