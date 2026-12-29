@@ -9,14 +9,11 @@
 
 import { Artwork, FRAME_WIDTH_PX } from "./artwork.js";
 import { FRAMINGS, STANDARD_FRAMING } from "./framing.js";
-import { FIXED_STEP_SECONDS, Scene, START_VIEW } from "./scene.js";
+import { Scene, START_VIEW } from "./scene.js";
 
 const WIDTH = 1600;
 const HEIGHT = 900;
 const CUBE_COUNT = 30;
-// The same end of the simulation as in the collector view (camogli-3d.js).
-const SETTLED_SECONDS = 1.1;
-const TIME_LIMIT_SECONDS = 18;
 const OLD_VIEW = "old view";
 // Half the width of the box that catches the cubes, and more than a pile is high.
 const BOX_LIMIT = { side: 2.6, height: 10 };
@@ -33,10 +30,9 @@ async function testHash(index) {
 function settlePile(hash) {
   const scene = new Scene({ cubeCount: CUBE_COUNT, aspect: WIDTH / HEIGHT, random: Seed.createRandom(hash) });
   scene.build();
-  let settledSeconds = 0;
-  while (settledSeconds <= SETTLED_SECONDS && scene.elapsedSeconds <= TIME_LIMIT_SECONDS) {
-    scene.stepFixed();
-    settledSeconds = scene.isSettled ? settledSeconds + FIXED_STEP_SECONDS : 0;
+  let isFinished = false;
+  while (!isFinished) {
+    isFinished = Boolean(scene.stepToRest());
   }
   return scene;
 }
