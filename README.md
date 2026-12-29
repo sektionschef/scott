@@ -19,6 +19,7 @@ python3 -m http.server 3301
 - Collector view (the ABX entry document): `http://localhost:3301/index.html?hash=0x<64 hex characters>`
 - Studio: `http://localhost:3301/camogli-3d.html`
 - Release render inside the studio shell: `http://localhost:3301/camogli-3d.html?release=1&hash=0x<64 hex characters>`
+- Framing debug page, several piles in every distance: `http://localhost:3301/debugFraming.html`
 - Paper texture lab: `http://localhost:3301/debugPaperBackground.html`
 - Render time and reliability of many hashes: `http://localhost:3301/debugPerformance.html`
 
@@ -26,8 +27,8 @@ Without a `hash`, the page picks a random one on every load.
 
 ## Using the studio
 
-1. Open `camogli-3d.html` and wait until the cubes settle. The scene freezes when they have come to rest, or after 18 seconds.
-2. Orbit, zoom and pan to choose the view. "Set as default view" and "Save settled layout" keep the view and the pile in the browser's localStorage.
+1. Open `camogli-3d.html` and wait until the cubes settle. The scene freezes when they have come to rest, or after 18 seconds. The camera then moves closer, unless you have already moved it or saved a view.
+2. Orbit, zoom and pan to choose the view. "Focus camera" returns to the standard framing or your saved view. "Set as default view" and "Save settled layout" keep the view and the pile in the browser's localStorage.
 3. Press "Export SVG". This downloads an SVG and opens the "Sketch" tab, where paper, hatching, frame and background can be tuned. "Export SVG (no shadows)" opens the same tab without shadows and downloads nothing.
 4. Press "Download SVG" in the "Sketch" tab to save the tuned result.
 
@@ -61,6 +62,20 @@ The parameters from the studio's "Copy Studio + Paper Params" button override th
 
 The studio preset "Scott Default" is always built from these defaults. Save your own variants under another name.
 
+## Framing
+
+Once the cubes have settled, the camera moves so close that the pile fills the picture (`Scene.frameCubes()`, computed in `framing.js`). It keeps its direction and centres the cubes together with their floor shadows. The result depends only on where the cubes lie, so it is the same for a hash on every screen.
+
+`FRAMINGS` in `framing.js` holds three distances, and `STANDARD_FRAMING` names the one in use. `?framing=airy`, `?framing=full` or `?framing=close` tries another one in the studio and the collector view.
+
+| Name | Share of the picture height | Effect |
+|---|---|---|
+| `airy` | 74 % | wide margin around the pile |
+| `full` (standard) | 86 % | the pile almost touches the frame |
+| `close` | 120 % | the pile runs out of the picture at the top and bottom |
+
+`debugFraming.html` shows the same piles in all distances and in the view before this framing, with the bounds of cubes and shadows and the margins to the frame. It measures them on the finished drawing. `?hashes=0x...,0x...` shows hashes of your choice.
+
 ## Drop shadows
 
 Drop shadows are computed from the geometry and the key light (`buildSceneShadows` in `dropShadows.js`); no rendered pixels are read. Move the key light in `scene.js` and the shadows follow.
@@ -77,6 +92,8 @@ The result is a list of plain areas: `{ target, polygon, holes }`, which `Scene.
 - `camogli-3d.html`: studio shell and controls UI.
 - `camogli-3d.js`: the application: animation loop, collector view, studio UI, exports and saved settings.
 - `scene.js`: the class `Scene` with the cubes, physics, camera and lights. `capture()` returns what the camera sees as a list of areas.
+- `framing.js`: where the camera has to stand so that the pile fills the picture, and the distances to choose from.
+- `debugFraming.html`, `debugFraming.js`: debug page for the framing.
 - `visibleSides.js`, `dropShadows.js`: which parts of the cube sides are visible and how bright they are, and where shadows fall.
 - `sceneGeometry.js`, `clipping.js`: shape and projection of the cubes, and polygon clipping, for the two files above.
 - `artwork.js`: the class `Artwork`, the only renderer. It puts paper, shadows, sides and frame in order and writes the SVG.
@@ -104,7 +121,7 @@ The result is a list of plain areas: `{ target, polygon, holes }`, which `Scene.
 
 ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this repo as a directory build: `abx deploy-code --code-dir <dir> --backend arweave` (or `ipfs` with a dedicated gateway). The resolver serves `index.html` with `window.abxTokenData` injected, so the vendored Three.js r164 and cannon-es work as they are.
 
-- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `portableMath.js`, `timings.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `paperBackgroundTexture.js`, `polygon-clipping.umd.min.js` and `vendor/`.
+- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `framing.js`, `portableMath.js`, `timings.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `paperBackgroundTexture.js`, `polygon-clipping.umd.min.js` and `vendor/`.
 - Without a graphics card, as on the managed ABX renderer, the drawing is ready about 0.6 seconds after loading starts. The ABX capture waits for `abx.done()`, 10 seconds at most by default, so `render.captureDelay` can stay unset. A capture worker with a graphics card shows the live view, which takes up to 18 seconds; set `render.captureDelay` to `60000` for such a worker.
 - The page loads ES modules. If it is served in a sandbox without its own origin, the server must send `Access-Control-Allow-Origin`, otherwise nothing is drawn.
 - Set `render.aspectRatio` to `1.7778` (16:9) so stills are not letterboxed.
@@ -112,6 +129,7 @@ ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this 
 
 ## Known gaps
 
+- In about 2 % of the hashes, one cube escapes from the invisible box and lies far away from the pile. The framing includes it, so the camera stays far away there.
 - Classic Art Blocks (Engine/Studio) allows one library from its registry. It offers Three.js 0.124, 0.160 and 0.167; this repo vendors r164. cannon-es is not in the registry and would have to be bundled into the script. ABX directory builds do not have this limit.
 
 ## Verifying changes

@@ -10,9 +10,10 @@ import * as THREE from "./vendor/three/three.module.js";
 import * as CANNON from "./vendor/cannon-es/cannon-es.js";
 import { Area } from "./area.js";
 import { sanitizeScreenPolygon } from "./clipping.js";
-import { buildSceneShadows } from "./dropShadows.js";
+import { buildSceneShadows, floorShadowPoints } from "./dropShadows.js";
+import { fitCameraPosition } from "./framing.js";
 import { portableCos, portableSin } from "./portableMath.js";
-import { FLOOR_HALF_SIZE } from "./sceneGeometry.js";
+import { cubeWorldVertices, FLOOR_HALF_SIZE } from "./sceneGeometry.js";
 import { measure } from "./timings.js";
 import { findVisibleSides } from "./visibleSides.js";
 
@@ -33,6 +34,11 @@ export const DROP_DELAY_MS = 110;
 // stepFixed() advances physics on a step counter instead of wall-clock time, so the settled layout depends only on the hash and not on frame rate,
 // timer jitter or how fast the device renders.
 export const FIXED_STEP_SECONDS = 1 / 60;
+// View while the cubes fall. frameCubes() keeps its direction.
+export const START_VIEW = {
+  camera: { x: 11, y: 9.5, z: 13 },
+  target: { x: 0, y: 1.5, z: 0.2 },
+};
 const SPAWN_INTERVAL_STEPS = Math.round(DROP_DELAY_MS / 1000 / FIXED_STEP_SECONDS);
 
 export class Scene {
@@ -42,7 +48,7 @@ export class Scene {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xffffff);
     this.camera = new THREE.PerspectiveCamera(42, aspect, 0.1, 120);
-    this.camera.position.set(11, 9.5, 13);
+    this.camera.position.copy(START_VIEW.camera);
     this.lights = createLights();
     this.scene.add(...Object.values(this.lights));
     this.world = createWorld();
@@ -287,6 +293,24 @@ export class Scene {
     });
     this.syncMeshes();
     return true;
+  }
+
+  // Moves the camera so that the cubes and their floor shadows take up the share
+  // `fill` of the picture (see framing.js), and returns the new view. It depends
+  // only on where the cubes lie.
+  frameCubes(fill) {
+    const { camera } = this;
+    camera.position.copy(START_VIEW.camera);
+    camera.lookAt(START_VIEW.target.x, START_VIEW.target.y, START_VIEW.target.z);
+    const corners = this.cubes.flatMap(cubeWorldVertices);
+    camera.position.copy(fitCameraPosition([...corners, ...floorShadowPoints(this)], camera, fill));
+
+    // The view turns around the middle of the pile.
+    const forward = camera.getWorldDirection(new THREE.Vector3());
+    const middle = corners.reduce((sum, corner) => sum.add(corner), new THREE.Vector3()).divideScalar(corners.length);
+    const distance = middle.sub(camera.position).dot(forward);
+    const target = camera.position.clone().addScaledVector(forward, distance);
+    return { camera: { ...camera.position }, target: { ...target } };
   }
 
   // The current view as a drawing for Artwork: every visible piece of a side and
