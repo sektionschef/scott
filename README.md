@@ -21,6 +21,7 @@ python3 -m http.server 3301
 - Release render inside the studio shell: `http://localhost:3301/camogli-3d.html?release=1&hash=0x<64 hex characters>`
 - Framing debug page, several piles in every distance: `http://localhost:3301/debugFraming.html`
 - Paper lab: `http://localhost:3301/debugPaperBackground.html`
+- Render time and reliability of many hashes: `http://localhost:3301/debugPerformance.html`
 
 Without a `hash`, the page picks a random one on every load.
 
@@ -39,10 +40,13 @@ The studio advances physics in real time, so the same hash can settle slightly d
 
 - `seed.js` provides all randomness. It reads the ABX token data `seed` (`window.abxTokenData` or `?abx=`, resolved by `vendor/abx/abx.js`), else `window.tokenData.hash` (classic Art Blocks), else `?hash=0x...` locally, else generates a random hash. It seeds two sfc32 generators from the two halves of the 32-byte hash (`Seed.rand`) and publishes traits on `window.$features` and through `abx.traits()` (`Seed.setFeatures`).
 - `Seed.rand` belongs to the cubes alone: `Scene` gets it for their start positions. `camogli-3d.js` replaces `Math.random` with a second generator from the hash, so Three.js and helper code are deterministic too but cannot change the pile.
+- The simulation uses only arithmetic that every browser computes identically. `Math.sin`, `Math.cos` and `Math.pow` may differ in the last digit between browsers, and one such difference ends in another pile, so `scene.js` uses `portableMath.js` instead and does its own damping.
 - The drawing itself does not continue that sequence. `Artwork` starts its own generator at `hatchSeed` (default 1) on every call, so the same cubes with the same look always give the same SVG, however often they are drawn.
 - Release mode (`?release=1` or `window.CAMOGLI_RUNTIME_CONFIG = { releaseMode: true }`):
   - advances physics on a fixed 1/60 s step counter and spawns cubes by step count, so the settled layout depends only on the hash;
-  - runs several fixed steps per drawn frame when the device is slow, so headless capture workers finish in about real time with the same result;
+  - shows the falling cubes live only if the device has a graphics card. Without one, or with `?liveView=0`, it computes all steps at once and shows the finished drawing in well under a second. Both ways give the same SVG, and the second needs no WebGL;
+  - runs several fixed steps per drawn frame when the live view is slow;
+  - lets an error during the final drawing reach the page as uncaught, because ABX then stores no image instead of a broken one;
   - renders and exports at a fixed 1600 x 900 with pixel ratio 1 and only scales the result for display, so the artwork does not depend on window size or screen density;
   - disables the orbit controls, so dragging the live view cannot change the composition;
   - ignores studio presets saved in localStorage;
@@ -109,6 +113,9 @@ The result is a list of plain areas: `{ target, polygon, holes }`, which `Scene.
 - `hatching.js`: the class `Hatching`, which fills one polygon with strokes and small circles.
 - `stroke.js`: the class `Stroke`, one stroke as if drawn by hand.
 - `hatchingRules.js`: the standard hatching and the rules that derive the hatching of an area from its brightness.
+- `portableMath.js`: sine and cosine with the same result in every browser, for the simulation.
+- `timings.js`: measures the steps of a render; the result is in `window.camogliTimings`.
+- `debugPerformance.html`, `debugPerformance.js`: draws many hashes and lists time per step, SVG size, errors, empty pictures and differences between two drawings of one hash.
 - `polygon.js`: plane geometry for the hatching.
 - `drawingUtils.js`: seeded randomness, colour checks and SVG point lists for the drawing modules.
 - `seed.js`: hash, PRNG, features.
@@ -125,8 +132,9 @@ The result is a list of plain areas: `{ target, polygon, holes }`, which `Scene.
 
 ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this repo as a directory build: `abx deploy-code --code-dir <dir> --backend arweave` (or `ipfs` with a dedicated gateway). The resolver serves `index.html` with `window.abxTokenData` injected, so the vendored Three.js r164 and cannon-es work as they are.
 
-- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `framing.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `polygon-clipping.umd.min.js` and `vendor/`.
-- A render takes about 15 to 20 seconds in headless Chromium without a GPU. The ABX still capture waits 10 seconds by default, so set the collection parameter `render.captureDelay` to at least `60000`.
+- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `framing.js`, `portableMath.js`, `timings.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `polygon-clipping.umd.min.js` and `vendor/`.
+- Without a graphics card, as on the managed ABX renderer, the drawing is ready about 0.6 seconds after loading starts. The ABX capture waits for `abx.done()`, 10 seconds at most by default, so `render.captureDelay` can stay unset. A capture worker with a graphics card shows the live view, which takes up to 18 seconds; set `render.captureDelay` to `60000` for such a worker.
+- The page loads ES modules. If it is served in a sandbox without its own origin, the server must send `Access-Control-Allow-Origin`, otherwise nothing is drawn.
 - Set `render.aspectRatio` to `1.7778` (16:9) so stills are not letterboxed.
 - Traits: only `Cube Count`, which is always 30 unless the URL overrides it.
 
@@ -139,6 +147,7 @@ ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this 
 
 1. Start the local server and open `camogli-3d.html`; let the cubes settle and export an SVG.
 2. Open the same `index.html?hash=...` URL at two different window sizes; the final SVG (`window.lastCamogliSvgMarkup`) must be identical.
+3. Open `debugPerformance.html`, tick "Draw every hash twice and compare" and run at least 50 hashes; none may show a problem.
 
 ## License
 

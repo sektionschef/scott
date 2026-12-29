@@ -22,6 +22,7 @@ import {
 import { createMulberry32, sanitizeHexColor, sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
 import { FRAMINGS, STANDARD_FRAMING } from "./framing.js";
 import { DROP_DELAY_MS, FIXED_STEP_SECONDS, Scene, START_VIEW } from "./scene.js";
+import { measure, readDurations } from "./timings.js";
 
 // The cubes have Seed.rand to themselves. Everything else that asks for random
 // numbers, such as Three.js for the ids of its objects, gets a generator of its
@@ -119,22 +120,43 @@ function computeCanvasFrame() {
 const CUBE_COUNT = resolveCubeCount();
 const scene = new Scene({ cubeCount: CUBE_COUNT, aspect: CANVAS_ASPECT, random: Seed.rand });
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
-renderer.setPixelRatio(RELEASE_MODE ? 1 : Math.min(window.devicePixelRatio || 1, 2));
-{
-  const initialFrame = computeCanvasFrame();
-  setRendererSize(initialFrame);
+// The live 3D view shows how the cubes fall. The drawing does not need it, so
+// release mode goes without where it would only cost time or cannot work at all.
+const liveCanvas = document.createElement("canvas");
+liveCanvas.style.display = "block";
+const HAS_LIVE_VIEW = !RELEASE_AUTO_FINALIZE || (searchParams.get("liveView") !== "0" && hasGraphicsCard());
+const renderer = HAS_LIVE_VIEW ? new THREE.WebGLRenderer({ canvas: liveCanvas, antialias: true, alpha: false }) : null;
+if (renderer) {
+  setUpLiveView();
 }
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+// False if WebGL is missing or computed by the processor, as on the ABX render
+// service and other servers without a graphics card.
+function hasGraphicsCard() {
+  const gl = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+  if (!gl) {
+    return false;
+  }
+  const info = gl.getExtension("WEBGL_debug_renderer_info");
+  const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  return !/swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
+}
+
+function setUpLiveView() {
+  renderer.setPixelRatio(RELEASE_MODE ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+  setRendererSize(computeCanvasFrame());
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  liveCanvas.style.position = "relative";
+  liveCanvas.style.zIndex = "1";
+  container.appendChild(liveCanvas);
+}
 container.style.position = "relative";
-renderer.domElement.style.position = "relative";
-renderer.domElement.style.zIndex = "1";
-container.appendChild(renderer.domElement);
 
 function renderScene() {
-  renderer.render(scene.scene, scene.camera);
+  renderer?.render(scene.scene, scene.camera);
 }
 
 // Studio: the canvas is sized to the pane in CSS pixels. Release: the drawing
@@ -187,6 +209,7 @@ function ensureLivePaperOverlayAttached() {
 }
 
 function renderLivePaperOverlay(frame = null) {
+  if (!renderer) return;
   if (studioActive) {
     livePaperOverlaySvg.style.display = "none";
     return;
@@ -202,7 +225,7 @@ function renderLivePaperOverlay(frame = null) {
 }
 
 function applyCanvasFrame() {
-  if (studioActive) return;
+  if (studioActive || finalArtRendered || !renderer) return;
   const frame = computeCanvasFrame();
   scene.camera.aspect = CANVAS_ASPECT;
   scene.camera.updateProjectionMatrix();
@@ -211,7 +234,7 @@ function applyCanvasFrame() {
   renderScene();
 }
 
-const controls = new OrbitControls(scene.camera, renderer.domElement);
+const controls = new OrbitControls(scene.camera, liveCanvas);
 controls.enableDamping = true;
 controls.target.set(0, 1.9, 0);
 controls.minDistance = 5;
@@ -234,6 +257,7 @@ if (RELEASE_MODE) {
   });
 }
 const RELEASE_MAX_STEPS_PER_FRAME = 12;
+const SIMULATION_SLICE_MS = 50;
 const SIMULATION_TIME_LIMIT_SECONDS = 18;
 const VIEW_STORAGE_KEY = "camogli3d.defaultView";
 const PICTURE_FILL = FRAMINGS[searchParams.get("framing")] ?? FRAMINGS[STANDARD_FRAMING];
@@ -2050,6 +2074,7 @@ function finalizeReleaseArtwork(reason = "settled") {
     const svg = new Artwork(DEFAULT_LOOK).toSvg(drawing);
     window.lastCamogliSvgMarkup = svg;
     window.lastCamogliDrawing = drawing;
+    window.camogliTimings = { steps: readDurations(), readyAfter: performance.now(), hasLiveView: HAS_LIVE_VIEW, reason };
 
     if (container) {
       const host = document.createElement("div");
@@ -2069,6 +2094,10 @@ function finalizeReleaseArtwork(reason = "settled") {
       container.innerHTML = "";
       container.appendChild(host);
     }
+    // Browsers allow only a few WebGL contexts at a time, and a gallery page can
+    // show many tokens.
+    renderer?.dispose();
+    renderer?.forceContextLoss();
 
     if (statusNode) {
       statusNode.innerHTML = `<strong>Final artwork ready</strong> - ${reason}; ${describeDrawing(drawing)}.`;
@@ -2078,9 +2107,11 @@ function finalizeReleaseArtwork(reason = "settled") {
 
     finalArtRendered = true;
   } catch (error) {
-    console.error("Final artwork render failed", error);
     const detail = error instanceof Error ? error.message : String(error);
     updateStatus("Finalize failed", detail);
+    // ABX stores no image if the page reports an uncaught error. If the error
+    // ended here, ABX would store a picture of the unfinished page.
+    throw error;
   }
 }
 
@@ -2197,7 +2228,7 @@ function freezeScene(statusDetail, reason) {
   finalizeReleaseArtwork(reason);
 }
 
-// Release mode: run as many fixed steps as real time calls for (at least one,
+// Release mode with a live view: run as many fixed steps as real time calls for (at least one,
 // at most RELEASE_MAX_STEPS_PER_FRAME), then draw one frame. Slow software
 // renderers, such as headless capture workers, skip drawn frames instead of
 // slowing the simulation down. The step sequence, and so the result, is the
@@ -2208,14 +2239,7 @@ function animateRelease(now) {
   physicsStartedAt = stepsDue === RELEASE_MAX_STEPS_PER_FRAME ? now : physicsStartedAt + stepsDue * FIXED_STEP_SECONDS * 1000;
 
   for (let i = 0; i < stepsDue; i += 1) {
-    scene.stepFixed();
-    settledSeconds = scene.isSettled ? settledSeconds + FIXED_STEP_SECONDS : 0;
-    if (settledSeconds > 1.1) {
-      freezeScene("All cubes have settled.", "settled");
-      return;
-    }
-    if (scene.elapsedSeconds > SIMULATION_TIME_LIMIT_SECONDS) {
-      freezeScene("Time limit reached; composition locked.", "time limit");
+    if (stepRelease()) {
       return;
     }
   }
@@ -2223,6 +2247,33 @@ function animateRelease(now) {
   renderScene();
   updateStatus(scene.isComplete ? "Running physics" : "Spawning", `${scene.cubes.length}/${CUBE_COUNT} cubes released.`);
   animationFrameId = window.requestAnimationFrame(animate);
+}
+
+// Release mode without a live view: nothing to watch, so all steps run at once.
+// Short pauses let the page finish loading and stay responsive.
+function simulateRelease() {
+  const pauseAt = performance.now() + SIMULATION_SLICE_MS;
+  while (performance.now() < pauseAt) {
+    if (stepRelease()) {
+      return;
+    }
+  }
+  window.setTimeout(simulateRelease, 0);
+}
+
+// Advances the pile by one step. Returns true once it is final and drawn.
+function stepRelease() {
+  measure("physics", () => scene.stepFixed());
+  settledSeconds = scene.isSettled ? settledSeconds + FIXED_STEP_SECONDS : 0;
+  if (settledSeconds > 1.1) {
+    freezeScene("All cubes have settled.", "settled");
+    return true;
+  }
+  if (scene.elapsedSeconds > SIMULATION_TIME_LIMIT_SECONDS) {
+    freezeScene("Time limit reached; composition locked.", "time limit");
+    return true;
+  }
+  return false;
 }
 
 function animate(now) {
@@ -2344,5 +2395,9 @@ if (DEBUG_SVG_HATCHING_LAB) {
 } else {
   buildScene();
   focusCamera();
-  animationFrameId = window.requestAnimationFrame(animate);
+  if (renderer) {
+    animationFrameId = window.requestAnimationFrame(animate);
+  } else {
+    window.setTimeout(simulateRelease, 0);
+  }
 }
