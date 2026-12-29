@@ -2,7 +2,7 @@
 
 Generative artwork: a pile of cubes dropped into a box by a physics simulation, then exported as a hatched, pencil-on-paper SVG. Each token hash produces one composition.
 
-![A pile of hatched cubes on textured grey paper](docs/camogli-cubes.jpg)
+![A pile of hatched cubes on light textured paper](docs/camogli-cubes.jpg)
 
 _Collector view for the hash `0x680f6a3126a1e6994f73c2d5849aeaf8d5d2a56eeebc3203571a52106258e3e5`._
 
