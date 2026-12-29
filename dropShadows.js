@@ -137,7 +137,7 @@ function multiPolygonToShadowAreas(multiPolygon, target) {
 }
 
 // Visible drop shadows of the current scene in drawing coordinates. `faces` are
-// the visible cube sides from clipFacesByScreenOcclusion.
+// the visible cube sides from findVisibleSides.
 export function buildSceneShadows(scene, width, height, faces) {
   if (!getPolygonClipping()) {
     throw new Error("Drop shadows need polygon-clipping.umd.min.js, which is not loaded.");

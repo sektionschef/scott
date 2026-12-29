@@ -2,8 +2,9 @@
 // them are not covered by nearer sides.
 
 import * as THREE from "./vendor/three/three.module.js";
-import { getPolygonClipping, multiPolygonToScreenPolygons, safePolygonOp, sanitizeScreenPolygon, screenPointsToPcPolygon } from "./clipping.js";
+import { clipPolygons, multiPolygonToScreenPolygons, pcRingToScreenPoints, pointsToPcPolygon, sanitizeScreenPolygon } from "./clipping.js";
 import { clamp01 } from "./drawingUtils.js";
+import { polygonArea, polygonBounds } from "./polygon.js";
 import { CUBE_FACE_DEFS, cubeWorldVertices, projectWorldToSvg } from "./sceneGeometry.js";
 
 function averagePoint(points) {
@@ -12,18 +13,6 @@ function averagePoint(points) {
     result.add(point);
   }
   return result.multiplyScalar(1 / points.length);
-}
-
-function hasClearSightToPoint(targetPoint, mesh, meshes, camera) {
-  const cameraPos = camera.position.clone();
-  const direction = targetPoint.clone().sub(cameraPos);
-  const distance = direction.length();
-  if (distance < 0.0001) {
-    return false;
-  }
-  const raycaster = new THREE.Raycaster(cameraPos, direction.normalize(), 0.001, Math.max(0.001, distance - 0.003));
-  const hits = raycaster.intersectObjects(meshes, false);
-  return hits.length === 0 || hits[0].object === mesh;
 }
 
 function buildFaceSamplePoints(worldFace, faceCenter) {
@@ -39,16 +28,6 @@ function buildFaceSamplePoints(worldFace, faceCenter) {
   }
 
   return samples;
-}
-
-function isFaceVisibleFromCamera(worldFace, faceCenter, mesh, meshes, camera) {
-  const samples = buildFaceSamplePoints(worldFace, faceCenter);
-  for (const sample of samples) {
-    if (hasClearSightToPoint(sample, mesh, meshes, camera)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function sampleLightVisibility(point, lightPosition, mesh, meshes, normal) {
@@ -104,109 +83,105 @@ function computeFaceBrightness(worldNormal, faceCenter, lightVisibilities, { amb
   return clamp01((ambientTerm + keyTerm + fillTerm + rimTerm) / 2.75);
 }
 
-// All cube sides that the camera sees at least partly, from far to near, with the
-// light that falls on them.
-export function buildVisibleFaceData({ cubes, camera, lights }, width, height) {
-  const meshes = cubes.map((cube) => cube.mesh);
-  const faces = [];
+// Overlaps below this are only touching edges, in square pixels.
+const MIN_OVERLAP_PX = 0.01;
 
-  for (let cubeIndex = 0; cubeIndex < cubes.length; cubeIndex += 1) {
-    const cube = cubes[cubeIndex];
-    const vertices = cubeWorldVertices(cube);
-
-    for (const faceDef of CUBE_FACE_DEFS) {
-      const worldFace = faceDef.indices.map((index) => vertices[index]);
-      const faceCenter = averagePoint(worldFace);
-      const worldNormal = faceDef.normal.clone().applyQuaternion(cube.mesh.quaternion).normalize();
-      const cameraVector = camera.position.clone().sub(faceCenter);
-
-      if (worldNormal.dot(cameraVector) <= 0) {
-        continue;
-      }
-
-      if (!isFaceVisibleFromCamera(worldFace, faceCenter, cube.mesh, meshes, camera)) {
-        continue;
-      }
-
-      const screenPoints = worldFace.map((point) => projectWorldToSvg(point, camera, width, height));
-      const facePolygon = sanitizeScreenPolygon(screenPoints);
-      if (!facePolygon) {
-        continue;
-      }
-      const lightVisibilities = {
-        key: faceLightVisibility(worldFace, faceCenter, worldNormal, cube.mesh, meshes, lights.key.position),
-        fill: faceLightVisibility(worldFace, faceCenter, worldNormal, cube.mesh, meshes, lights.fill.position),
-        rim: faceLightVisibility(worldFace, faceCenter, worldNormal, cube.mesh, meshes, lights.rim.position),
-      };
-      const brightness = computeFaceBrightness(worldNormal, faceCenter, lightVisibilities, lights);
-      const shadowStrength = clamp01(1 - (lightVisibilities.key * 0.82 + lightVisibilities.fill * 0.12 + lightVisibilities.rim * 0.06));
-
-      faces.push({
-        cubeIndex,
-        faceName: faceDef.name,
-        brightness,
-        shadowStrength,
-        lightVisibilities,
-        worldPoints: worldFace.map((point) => ({ x: point.x, y: point.y, z: point.z })),
-        screenPoints: facePolygon,
-        depth: faceCenter.distanceToSquared(camera.position),
-      });
-    }
-  }
-
-  faces.sort((a, b) => b.depth - a.depth);
-  return faces;
+// All visible cube sides, in drawing order: a side comes after every side that it
+// covers. `clippedScreenPolygons` are the parts that no other side covers.
+export function findVisibleSides(scene, width, height) {
+  const sides = collectSidesFacingCamera(scene, width, height);
+  const coveredBy = findCoveringSides(sides, scene.camera, width, height);
+  const meshes = scene.cubes.map((cube) => cube.mesh);
+  return orderFromBackToFront(sides, coveredBy).flatMap((side) => {
+    const covers = coveredBy.get(side).map(({ screenPoints }) => pointsToPcPolygon(screenPoints));
+    const outline = pointsToPcPolygon(side.screenPoints);
+    const clippedScreenPolygons = multiPolygonToScreenPolygons(covers.length > 0 ? clipPolygons("difference", outline, ...covers) : outline);
+    return clippedScreenPolygons.length > 0
+      ? [{ ...side, ...computeSideLight(side, meshes, scene.lights), clippedScreenPolygons }]
+      : [];
+  });
 }
 
-// Cuts away what nearer sides cover. The rest is in `clippedScreenPolygons`.
-export function clipFacesByScreenOcclusion(faces) {
-  const polygonClipping = getPolygonClipping();
-  if (!polygonClipping || faces.length === 0) {
-    return faces
-      .map((face) => {
-        const polygon = sanitizeScreenPolygon(face.screenPoints);
-        return polygon ? { ...face, clippedScreenPolygons: [polygon] } : null;
-      })
-      .filter(Boolean);
-  }
+function collectSidesFacingCamera({ cubes, camera }, width, height) {
+  return cubes.flatMap((cube, cubeIndex) => {
+    const vertices = cubeWorldVertices(cube);
+    return CUBE_FACE_DEFS.flatMap(({ name, indices, normal }) => {
+      const worldPoints = indices.map((index) => vertices[index]);
+      const center = averagePoint(worldPoints);
+      const worldNormal = normal.clone().applyQuaternion(cube.mesh.quaternion).normalize();
+      if (worldNormal.dot(camera.position.clone().sub(center)) <= 0) {
+        return [];
+      }
+      const screenPoints = sanitizeScreenPolygon(worldPoints.map((point) => projectWorldToSvg(point, camera, width, height)));
+      return screenPoints
+        ? [{ cubeIndex, mesh: cube.mesh, faceName: name, worldPoints, center, worldNormal, screenPoints, depth: center.distanceToSquared(camera.position) }]
+        : [];
+    });
+  });
+}
 
-  const nearToFar = faces.slice().sort((a, b) => a.depth - b.depth);
-  const clippedFaces = [];
-  let occlusion = null;
-
-  for (const face of nearToFar) {
-    const facePolygon = screenPointsToPcPolygon(face.screenPoints);
-    if (!facePolygon) {
-      continue;
-    }
-    let visiblePart = facePolygon;
-    if (occlusion) {
-      visiblePart = safePolygonOp(polygonClipping, "difference", facePolygon, occlusion);
-      if (!visiblePart) {
-        clippedFaces.push({
-          ...face,
-          clippedScreenPolygons: [sanitizeScreenPolygon(face.screenPoints)].filter(Boolean),
-        });
-        occlusion = safePolygonOp(polygonClipping, "union", occlusion, facePolygon) || occlusion;
+// For every side, the sides that cover a part of it. The distance of the centres
+// does not tell which of two sides is in front, because a large near side can
+// have the farther centre. Therefore the depth is compared where they overlap.
+function findCoveringSides(sides, camera, width, height) {
+  const coveredBy = new Map(sides.map((side) => [side, []]));
+  const bounds = new Map(sides.map((side) => [side, polygonBounds(side.screenPoints)]));
+  sides.forEach((a, index) => {
+    for (const b of sides.slice(index + 1)) {
+      // The sides of one cube never cover each other.
+      if (a.cubeIndex === b.cubeIndex || !boundsOverlap(bounds.get(a), bounds.get(b))) {
         continue;
       }
-    }
-
-    const clippedScreenPolygons = multiPolygonToScreenPolygons(visiblePart);
-    if (clippedScreenPolygons.length > 0) {
-      clippedFaces.push({
-        ...face,
-        clippedScreenPolygons,
+      const overlap = clipPolygons("intersection", pointsToPcPolygon(a.screenPoints), pointsToPcPolygon(b.screenPoints));
+      const corners = overlap.length > 0 ? pcRingToScreenPoints(overlap[0][0]) : [];
+      if (corners.length < 3 || polygonArea(corners) < MIN_OVERLAP_PX) {
+        continue;
+      }
+      // Touching sides are equally deep at some corners, and cubes can sink into
+      // each other a little, so the corner with the largest gap decides.
+      const gaps = corners.map((corner) => {
+        const ray = rayThroughPoint(corner, camera, width, height);
+        return distanceAlongRay(ray, b) - distanceAlongRay(ray, a);
       });
+      const gap = gaps.reduce((largest, value) => (Math.abs(value) > Math.abs(largest) ? value : largest));
+      const [front, back] = gap > 0 ? [a, b] : [b, a];
+      coveredBy.get(back).push(front);
     }
+  });
+  return coveredBy;
+}
 
-    occlusion = occlusion ? (safePolygonOp(polygonClipping, "union", occlusion, facePolygon) || occlusion) : facePolygon;
-  }
+function boundsOverlap(a, b) {
+  return a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
+}
 
-  clippedFaces.sort((a, b) => b.depth - a.depth);
-  const minimumExpected = Math.max(6, Math.floor(faces.length * 0.4));
-  if (clippedFaces.length < minimumExpected) {
-    return faces.map((face) => ({ ...face, clippedScreenPolygons: [face.screenPoints] }));
+function rayThroughPoint({ x, y }, camera, width, height) {
+  const target = new THREE.Vector3((x / width) * 2 - 1, 1 - (y / height) * 2, 0.5).unproject(camera);
+  return { origin: camera.position, direction: target.sub(camera.position).normalize() };
+}
+
+function distanceAlongRay({ origin, direction }, { center, worldNormal }) {
+  return center.clone().sub(origin).dot(worldNormal) / direction.dot(worldNormal);
+}
+
+// Always takes the farthest side that covers nothing that is still to be drawn.
+// Three or more sides can cover each other in a circle; then the farthest one is
+// taken. Its covered parts are cut away anyway.
+function orderFromBackToFront(sides, coveredBy) {
+  const remaining = sides.slice().sort((a, b) => b.depth - a.depth);
+  const ordered = [];
+  while (remaining.length > 0) {
+    const free = remaining.findIndex((side) => !remaining.some((other) => coveredBy.get(other).includes(side)));
+    ordered.push(...remaining.splice(Math.max(0, free), 1));
   }
-  return clippedFaces;
+  return ordered;
+}
+
+function computeSideLight({ worldPoints, center, worldNormal, mesh }, meshes, lights) {
+  const visibilityOf = (light) => faceLightVisibility(worldPoints, center, worldNormal, mesh, meshes, light.position);
+  const visibility = { key: visibilityOf(lights.key), fill: visibilityOf(lights.fill), rim: visibilityOf(lights.rim) };
+  return {
+    brightness: computeFaceBrightness(worldNormal, center, visibility, lights),
+    shadowStrength: clamp01(1 - (visibility.key * 0.82 + visibility.fill * 0.12 + visibility.rim * 0.06)),
+  };
 }

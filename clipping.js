@@ -51,18 +51,6 @@ export function sanitizeScreenPolygon(screenPoints) {
   return sanitized;
 }
 
-export function screenPointsToPcPolygon(screenPoints) {
-  const sanitized = sanitizeScreenPolygon(screenPoints);
-  if (!sanitized) {
-    return null;
-  }
-  return [
-    [
-      sanitized.map((point) => [point.x, point.y]),
-    ],
-  ];
-}
-
 export function pcRingToScreenPoints(ring) {
   return ring.map((point) => ({ x: point[0], y: point[1] }));
 }
@@ -89,14 +77,6 @@ export function multiPolygonToScreenPolygons(multiPolygon) {
   }
 
   return polygons;
-}
-
-export function safePolygonOp(polygonClipping, operation, ...args) {
-  try {
-    return polygonClipping[operation](...args);
-  } catch {
-    return null;
-  }
 }
 
 export function clipPolygons(operation, ...multiPolygons) {
