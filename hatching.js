@@ -6,15 +6,21 @@ import { Stroke } from "./stroke.js";
 
 // Crossing lines are a little wider apart, so that the two layers differ.
 const CROSS_SPACING_SCALE = 1.03;
+// Shorter edges are leftovers of clipping.
+const MIN_EDGE_PX = 5;
+// Radius of a small circle at the setting 1.
+const CIRCLE_BASE_PX = 4;
 
 // Settings:
 // - mode: "none", "single" or "cross"
-// - spacing, spacingFactor: distance of the lines, relative to the polygon's size
+// - spacing: distance of the lines in pixels. It does not depend on the size of the
+//   polygon, so that small and large pieces get the same tone.
+// - edges: whether the outline is drawn with strokes, too
 // - edgeInset: gap between a line and the outline in pixels
 // - trimRatio: limit of that gap, relative to the length of the line
 // - minVisible: shortest line that is drawn
 // - stroke: width, jitter, bend and color for Stroke
-// - circles: null, or spacing, spacingFactor, radius and jitter of small circles
+// - circles: null, or spacing (pixels), radius and jitter of small circles
 //
 // With `exact`, all lines stay inside the outline and outside the holes. Without
 // it, a line runs from the first to the last crossing and so bridges notches.
@@ -26,21 +32,22 @@ export class Hatching {
     this.rings = [polygon, ...holes];
     this.size = Math.sqrt(polygonArea(polygon));
     this.shortSide = polygonShortSide(polygon);
-    const minSpacing = Math.max(0.9, Math.min(4, this.shortSide * 0.22));
-    this.lineSpacing = Math.max(minSpacing, this.size * 0.1 * settings.spacing * settings.spacingFactor);
   }
 
   toSvg() {
-    const { mode, circles } = this.settings;
+    const { mode, spacing, edges, circles } = this.settings;
     const directions = principalDirections(this.polygon);
     const along = normalize(directions.principal);
     const across = normalize(directions.perpendicular);
     const layers = [];
     if (mode !== "none") {
-      layers.push(this.buildLinesSvg(across, along, this.lineSpacing));
+      layers.push(this.buildLinesSvg(across, along, spacing));
     }
     if (mode === "cross") {
-      layers.push(this.buildLinesSvg(along, across, this.lineSpacing * CROSS_SPACING_SCALE));
+      layers.push(this.buildLinesSvg(along, across, spacing * CROSS_SPACING_SCALE));
+    }
+    if (edges) {
+      layers.push(this.buildEdgesSvg());
     }
     if (circles) {
       layers.push(this.buildCirclesSvg(circles));
@@ -68,11 +75,19 @@ export class Hatching {
       : lines;
   }
 
+  // One stroke along every edge of the outline that is long enough to be seen.
+  buildEdgesSvg() {
+    return this.rings.flatMap((ring) => ring.map((start, index) => [start, ring[(index + 1) % ring.length]]))
+      .filter(([start, end]) => Math.hypot(end.x - start.x, end.y - start.y) >= MIN_EDGE_PX)
+      .map(([start, end]) => this.buildStrokeSvg(start, end))
+      .join("");
+  }
+
   // For tiny or heavily clipped polygons that the lines miss: a grid of short strokes.
   buildShortStrokesSvg(lineDirection, spacing) {
     const bounds = polygonBounds(this.polygon);
-    const step = Math.max(0.8, Math.min(spacing, this.shortSide * 0.22));
-    const half = Math.max(step * 1.5, Math.min(this.shortSide * 0.9, this.size * 0.55)) * 0.5;
+    const step = spacing;
+    const half = Math.min(this.shortSide * 0.9, this.size * 0.55) * 0.5;
     const centerJitter = step * 0.28 * Math.max(0, Math.min(1.5, this.settings.stroke.jitter));
     let svg = "";
     for (let y = bounds.minY + step * 0.5; y <= bounds.maxY - step * 0.5; y += step) {
@@ -97,12 +112,11 @@ export class Hatching {
   }
 
   // Rows of small circles; every second row is shifted by half a step.
-  buildCirclesSvg({ spacing, spacingFactor, radius, jitter }) {
+  buildCirclesSvg({ spacing, radius, jitter }) {
     const bounds = polygonBounds(this.polygon);
-    const base = Math.max(4, this.size * 0.09);
-    const r = Math.max(0.5, base * 0.55 * Math.max(0.1, radius));
-    const rowStep = Math.max(r * 1.9, base * 1.6 * spacingFactor * spacing);
-    const colStep = Math.max(r * 2.15, base * 2.0 * spacingFactor * spacing);
+    const r = Math.max(0.5, CIRCLE_BASE_PX * radius);
+    const rowStep = Math.max(r * 1.9, spacing);
+    const colStep = Math.max(r * 2.15, spacing);
     const jitterAmount = r * Math.max(0, Math.min(0.9, jitter));
     let svg = "";
     let isShiftedRow = false;
