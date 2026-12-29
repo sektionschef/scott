@@ -51,7 +51,7 @@ export const MIN_TONE_STEP = 0.03;
 // debugBrightness.html measures: check there after every change.
 export const TONE_LEVELS = [
   { name: "lightest", minBrightness: 0.92, hatchMode: "single", hatchSpacing: 25, circleSpacing: 0, edges: true },
-  { name: "light", minBrightness: 0.75, hatchMode: "single", hatchSpacing: 10, circleSpacing: 0, edges: true },
+  { name: "light", minBrightness: 0.75, hatchMode: "single", hatchSpacing: 7, circleSpacing: 0, edges: true },
   { name: "medium", minBrightness: 0.58, hatchMode: "single", hatchSpacing: 3, circleSpacing: 0, edges: false },
   { name: "dark", minBrightness: 0.4, hatchMode: "cross", hatchSpacing: 3, circleSpacing: 0, edges: false },
   { name: "darkest", minBrightness: 0, hatchMode: "cross", hatchSpacing: 3, circleSpacing: 3, edges: false },
@@ -123,7 +123,7 @@ export function hatchingToParams(hatching) {
 
 // The tone levels as the URL parameter `levels`: mode, line spacing, circle spacing
 // and, if it differs from the standard, the ink of every level, such as
-// "single_25_0,single_10_0,single_3_0,cross_3_0,cross_3_3_#203040".
+// "single_25_0,single_7_0,single_3_0,cross_3_0,cross_3_3_#203040".
 export function encodeLevels({ bins }) {
   return bins
     .map(({ hatchMode, hatchSpacing, circleSpacing, hatchColor }) => (
