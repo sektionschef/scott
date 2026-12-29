@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Framing Debug</title>
+    <style>
+      :root {
+        --panel: #f5f1e8;
+        --ink: #2f2924;
+        --line: #c8bba5;
+        --cubes: #1a6fb0;
+        --shadows: #b8431f;
+        --frame: #7d5f3e;
+      }
+
+      body {
+        margin: 0;
+        padding: 16px;
+        font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+        font-size: 14px;
+        color: var(--ink);
+        background: #ece4d4;
+      }
+
+      h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+      }
+
+      form,
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 20px;
+        align-items: center;
+        margin-bottom: 12px;
+      }
+
+      input[type="number"] {
+        width: 64px;
+      }
+
+      .legend span::before {
+        content: "";
+        display: inline-block;
+        width: 18px;
+        margin-right: 6px;
+        vertical-align: middle;
+        border-top: 3px solid var(--color);
+      }
+
+      .row {
+        display: grid;
+        grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .hash {
+        margin: 14px 0 6px;
+        overflow-wrap: anywhere;
+      }
+
+      .hash code {
+        font-size: 12px;
+      }
+
+      figure {
+        margin: 0;
+        border: 1px solid var(--line);
+        background: var(--panel);
+      }
+
+      figure img {
+        display: block;
+        width: 100%;
+      }
+
+      .stack {
+        position: relative;
+      }
+
+      .stack svg {
+        position: absolute;
+        inset: 0;
+      }
+
+      figcaption {
+        padding: 6px 8px;
+      }
+
+      .warning {
+        color: #a3200d;
+        font-weight: 600;
+      }
+
+      @media (max-width: 800px) {
+        .row {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Framing Debug</h1>
+    <form id="controls">
+      <label>First pile <input id="first" type="number" min="0" value="0" /></label>
+      <label>Number of piles <input id="count" type="number" min="1" max="50" value="6" /></label>
+      <span id="framings"></span>
+      <label><input id="hatched" type="checkbox" checked /> Hatched, as in the artwork</label>
+      <label><input id="guides" type="checkbox" checked /> Show bounds and margins</label>
+      <button type="submit">Draw</button>
+      <span id="status" role="status"></span>
+    </form>
+    <div class="legend">
+      <span style="--color: var(--frame)">Inner edge of the white frame</span>
+      <span style="--color: var(--cubes)">Bounds of the cubes</span>
+      <span style="--color: var(--shadows)">Bounds with floor shadows, and margins to the frame in pixels of the 1600 x 900 picture</span>
+    </div>
+    <main id="piles"></main>
+
+    <script src="./seed.js"></script>
+    <script src="./gaussian.js"></script>
+    <script src="./utilsSVG.js"></script>
+    <script type="module" src="./polygon-clipping.umd.min.js"></script>
+    <script type="module" src="./debugFraming.js"></script>
+  </body>
+</html>
