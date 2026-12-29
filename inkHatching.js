@@ -15,6 +15,14 @@ const FADE_PX = 170;
 const DASH_VARIATION = 0.35;
 // Length of a dash relative to `dash`: from thin strokes to strokes that nearly touch.
 const DASH_SCALE = { thin: 0.6, thick: 1.8 };
+// Strokes with differing ink are sorted into this many tones, each one a single path.
+const INK_TONES = 3;
+// Share of the ink that the palest strokes lose at the largest difference.
+const PALEST_LOSS = 0.7;
+// Where strokes stop at an open part of a side: how ragged the border is, as a share of the
+// side, and the thickness of their ends.
+const OPEN_RAGGEDNESS = 0.24;
+const OPEN_END_SCALE = 0.3;
 
 // Settings:
 // - width, spacing: thickness and distance of the strokes in pixels, in the middle of
@@ -27,7 +35,10 @@ const DASH_SCALE = { thin: 0.6, thick: 1.8 };
 // - dash, gap: length of the dashes and of the gaps between them in pixels; without
 //   `dash`, a stroke runs across the whole area
 // - outline: width of the outline, 0 for none
-// - color, and stray, bow and pressure for InkStroke
+// - color, and stray, bow, pressure and swell for InkStroke
+// - toneVariation: how much the ink of single strokes differs, 0 to 1
+// - open: share of the surface that stays empty at its light end, 0 to 1
+// - second: a layer of another ink under the strokes, { color, coverage }, or null
 //
 // `rings` is the outline of the area followed by its holes. No stroke leaves it.
 export class InkHatching {
@@ -40,26 +51,29 @@ export class InkHatching {
   toSvg() {
     const { corners: [a, b, c, d], shade } = this.surface;
     const { cross, outline } = this.settings;
+    const { second, color, spacing, toneVariation } = this.settings;
+    const crossed = [a, d, c, b];
+    let svg = "";
+    if (second) {
+      svg += buildPaths(this.buildLayer(crossed, null, second.coverage * spacing), second.color, toneVariation);
+    }
     const layers = [this.buildLayer([a, b, c, d], shade, this.settings.width)];
     if (cross > 0) {
-      layers.push(this.buildLayer([a, d, c, b], shade && { along: shade.across, across: shade.along }, cross));
+      layers.push(this.buildLayer(crossed, shade && { along: shade.across, across: shade.along }, cross));
     }
     if (outline > 0) {
-      layers.push(this.buildOutline(outline));
+      layers.push([this.buildOutline(outline)]);
     }
-    // One path per layer: strokes of one layer do not darken each other, but crossing
-    // layers do.
-    return layers.filter(Boolean)
-      .map((d) => `<path d="${d}" fill="${this.settings.color}" stroke="none" />`)
-      .join("");
+    return svg + layers.map((layer) => buildPaths(layer, color, toneVariation)).join("");
   }
 
-  // Path data of all strokes of the thickness `width` parallel to the line from corner 0 to corner 1.
+  // All strokes of the thickness `width` parallel to the line from corner 0 to corner 1:
+  // the path data for every tone of the ink, from full to pale.
   buildLayer(corners, shade, width) {
-    const { spacing, variation } = this.settings;
+    const { spacing, variation, toneVariation, open = 0 } = this.settings;
     const place = createPerspective(corners);
     const count = Math.max(1, Math.round(meanDistance(corners) / spacing));
-    let path = "";
+    const paths = Array(toneVariation > 0 ? INK_TONES : 1).fill("");
     // The thinner the strokes, the more room they have to miss their place.
     const room = 0.5 * variation * Math.max(0, 1 - width / spacing);
     for (let line = 0; line < count; line += 1) {
@@ -79,17 +93,27 @@ export class InkHatching {
       };
       const distances = [distanceAt(0), distanceAt(1)];
       const spans = sweepLineInsideRings(this.rings, normal, from.x * normal.x + from.y * normal.y, direction);
-      for (const { start, end } of spans) {
+      const darknessAt = (point) => darkEndShare(shade, isAt(point), across);
+      // At 1, the border lies beyond the dark end, so nothing is drawn.
+      const border = open > 0 ? open + (Math.random() - (1 - open)) * OPEN_RAGGEDNESS : 0;
+      for (const span of spans) {
+        const part = border > 0 ? cutAtBorder(span, darknessAt, border) : span;
+        if (!part) {
+          continue;
+        }
+        const { start, end } = part;
         const widthAt = (point) => {
           const share = isAt(point);
           const distance = distances[0] + (distances[1] - distances[0]) * share;
           const tone = this.gradientAt(shade, share, across) * this.fadeAt(Math.hypot(point.x - start.x, point.y - start.y));
-          return Math.min(coverage * tone, 1 - MIN_GAP_SHARE) * distance;
+          const isCutEnd = (point === start && start !== span.start) || (point === end && end !== span.end);
+          return Math.min(coverage * tone, 1 - MIN_GAP_SHARE) * distance * (isCutEnd ? OPEN_END_SCALE : 1);
         };
-        path += this.buildSpan(start, end, direction, widthAt, coverage);
+        const tone = paths.length > 1 ? Math.floor(Math.random() * paths.length) : 0;
+        paths[tone] += this.buildSpan(start, end, direction, widthAt, coverage);
       }
     }
-    return path;
+    return paths;
   }
 
   gradientAt(shade, along, across) {
@@ -105,7 +129,13 @@ export class InkHatching {
     const { gap } = this.settings;
     const dash = this.settings.dash * (DASH_SCALE.thin + (DASH_SCALE.thick - DASH_SCALE.thin) * coverage);
     const length = Math.hypot(end.x - start.x, end.y - start.y);
-    const pointAt = (distance) => ({ x: start.x + direction.x * distance, y: start.y + direction.y * distance });
+    // The ends themselves are passed on, because `widthAt` recognizes them.
+    const pointAt = (distance) => {
+      if (distance === 0) {
+        return start;
+      }
+      return distance === length ? end : { x: start.x + direction.x * distance, y: start.y + direction.y * distance };
+    };
     const strokeBetween = (from, to) => {
       const [startWidth, endWidth] = [widthAt(pointAt(from)), widthAt(pointAt(to))];
       return to - from < Math.max(MIN_STROKE_PX, startWidth, endWidth)
@@ -134,6 +164,37 @@ export class InkHatching {
         : new InkStroke(start, end, width, width, { ...this.settings, pressure: 0, stray: 0 }).toPath();
     })).join("");
   }
+}
+
+// `tones` is path data from full to pale ink. Strokes in one path do not darken each other,
+// but crossing layers do, because each of them is a path of its own.
+function buildPaths(tones, color, toneVariation) {
+  return tones.map((d, index) => {
+    const opacity = 1 - (index / INK_TONES) * PALEST_LOSS * toneVariation;
+    return d ? `<path d="${d}" fill="${color}"${index > 0 ? ` fill-opacity="${opacity.toFixed(3)}"` : ""} stroke="none" />` : "";
+  }).join("");
+}
+
+// How far a place is from the light end of the surface: 0 there, 1 at the dark end.
+function darkEndShare(shade, along, across) {
+  const range = shade ? Math.abs(shade.along) + Math.abs(shade.across) : 0;
+  return range > 1e-6
+    ? 0.5 + (shade.along * (2 * along - 1) + shade.across * (2 * across - 1)) / (2 * range)
+    : across;
+}
+
+// The part of a span that lies on the dark side of the border, or null.
+function cutAtBorder({ start, end }, darknessAt, border) {
+  const [first, last] = [darknessAt(start), darknessAt(end)];
+  if (first < border && last < border) {
+    return null;
+  }
+  if (first >= border && last >= border) {
+    return { start, end };
+  }
+  const share = (border - first) / (last - first);
+  const cut = { x: start.x + (end.x - start.x) * share, y: start.y + (end.y - start.y) * share };
+  return first < border ? { start: cut, end } : { start, end: cut };
 }
 
 // Mean distance between the two edges that the strokes run parallel to.
