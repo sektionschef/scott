@@ -167,7 +167,7 @@ function buildSvgNoiseLayer(width, height, idPrefix, visualOptions = {}) {
   };
 }
 
-function buildSvgFrameParts(width, height, idPrefix = "exportFrame", visualOptions = {}) {
+export function buildSvgFrameParts(width, height, idPrefix = "exportFrame", visualOptions = {}) {
   const frameColor = sanitizeHexColor(visualOptions.frameColor, EXPORT_FRAME_COLOR);
   const backgroundColor = sanitizeHexColor(visualOptions.backgroundColor, EXPORT_BACKGROUND_COLOR);
   const frame = Math.max(0, Math.min(FRAME_WIDTH_PX, Math.floor(Math.min(width, height) * 0.12)));
