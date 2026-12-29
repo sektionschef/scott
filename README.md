@@ -51,6 +51,7 @@ The studio advances physics in real time, so the same hash can settle slightly d
   - renders and exports at a fixed 1600 x 900 with pixel ratio 1 and only scales the result for display, so the artwork does not depend on window size or screen density;
   - disables the orbit controls, so dragging the live view cannot change the composition;
   - ignores studio presets saved in localStorage;
+  - checks the settled pile for cubes that hang in the air because they stick to the invisible walls (`hangingCubes.js`, about 4 % of all hashes). In such a pile the walls lose their friction and the cubes get up to 6 more seconds to settle, at most three times;
   - renders the final SVG once the cubes settle (or after 18 simulated seconds) and calls `abx.done()` and `$renderPreview()`;
   - draws the artwork with the same class as the studio (`Artwork` in `artwork.js`), so the collector view and the studio's "Sketch" tab show the same look.
 - `?cubeCount=` (6 to 80, default 30) overrides the cube count in release mode.
@@ -126,6 +127,7 @@ Every cube side gets one of five tone levels (`TONE_LEVELS` in `hatchingRules.js
 - `stroke.js`: the class `Stroke`, one stroke as if drawn by hand.
 - `hatchingRules.js`: the standard hatching, the scale of tone levels, and the rule that picks a level for every side.
 - `debugBrightness.html` + `debugBrightness.js`: shows and measures the brightness of sides and shadows.
+- `hangingCubes.js`: finds cubes that hang in the air after the simulation.
 - `portableMath.js`: sine and cosine with the same result in every browser, for the simulation.
 - `timings.js`: measures the steps of a render; the result is in `window.camogliTimings`.
 - `debugPerformance.html`, `debugPerformance.js`: draws many hashes and lists time per step, SVG size, errors, empty pictures and differences between two drawings of one hash.
@@ -145,8 +147,8 @@ Every cube side gets one of five tone levels (`TONE_LEVELS` in `hatchingRules.js
 
 ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this repo as a directory build: `abx deploy-code --code-dir <dir> --backend arweave` (or `ipfs` with a dedicated gateway). The resolver serves `index.html` with `window.abxTokenData` injected, so the vendored Three.js r164 and cannon-es work as they are.
 
-- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `framing.js`, `portableMath.js`, `timings.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `polygon-clipping.umd.min.js` and `vendor/`.
-- Without a graphics card, as on the managed ABX renderer, the drawing is ready about 0.6 seconds after loading starts. The ABX capture waits for `abx.done()`, 10 seconds at most by default, so `render.captureDelay` can stay unset. A capture worker with a graphics card shows the live view, which takes up to 18 seconds; set `render.captureDelay` to `60000` for such a worker.
+- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `hangingCubes.js`, `framing.js`, `portableMath.js`, `timings.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `polygon-clipping.umd.min.js` and `vendor/`.
+- Without a graphics card, as on the managed ABX renderer, the drawing is ready about 0.6 seconds after loading starts. The ABX capture waits for `abx.done()`, 10 seconds at most by default, so `render.captureDelay` can stay unset. A capture worker with a graphics card shows the live view, which can take up to 36 seconds; set `render.captureDelay` to `60000` for such a worker.
 - The page loads ES modules. If it is served in a sandbox without its own origin, the server must send `Access-Control-Allow-Origin`, otherwise nothing is drawn.
 - Set `render.aspectRatio` to `1.7778` (16:9) so stills are not letterboxed.
 - Traits: only `Cube Count`, which is always 30 unless the URL overrides it.
