@@ -11,6 +11,7 @@ import {
   STANDARD_HATCHING,
   TONE_LEVELS,
 } from "./hatchingRules.js";
+import { createInkValues, inkShadowSettings, inkSideSettings } from "./inkRules.js";
 import { measure } from "./timings.js";
 import { pointsToSvgString, sanitizeHexColor, withSeededMathRandom } from "./drawingUtils.js";
 
@@ -21,8 +22,10 @@ export const EXPORT_BACKGROUND_COLOR = "#121212";
 
 // Shadows are flat dark areas, so that they stand apart from the hatched sides.
 // The style "color" fills them green on the floor and red on cubes, "hatch"
-// hatches them.
-export const SHADOW_STYLES = ["dark", "color", "hatch"];
+// hatches them like sides, "strokes" draws them with the strokes of the ink looks.
+export const SHADOW_STYLES = ["dark", "color", "hatch", "strokes"];
+// The standard hatching has no ink values of its own for the style "strokes".
+const DEFAULT_SHADOW_LOOK = "lines";
 const SHADOW_FILLS = {
   // Opaque enough to be darker than the darkest side, even on the lightest one.
   dark: { floor: "#141414", cube: "#141414", opacity: 0.85 },
@@ -36,7 +39,8 @@ const FLAT_OUTLINE = { color: "#151515", opacity: 0.36, width: 0.85 };
 // - brightnessProfile: hatch mode, spacing and colour per tone level
 // - paper: options of Background
 // - appearance: frame, background and noise
-// - shadowStyle: one of SHADOW_STYLES
+// - ink: values of an ink look (see inkRules.js), null for the standard hatching
+// - shadowStyle: one of SHADOW_STYLES; without it, "strokes" for an ink look, else "dark"
 // - faceStyle: "hatched", or "flat" for plain sides with an outline
 // - sides: hatching of single shadows, by the ids of their areas
 //
@@ -51,7 +55,8 @@ export class Artwork {
     this.brightnessProfile = look.brightnessProfile || createDefaultBrightnessProfile();
     this.background = new Background(look.paper);
     this.appearance = { ...look.appearance };
-    this.shadowStyle = look.shadowStyle || "dark";
+    this.ink = look.ink || null;
+    this.shadowStyle = look.shadowStyle || (this.ink ? "strokes" : "dark");
     this.faceStyle = look.faceStyle || "hatched";
     this.sideById = new Map((look.sides || []).map((side) => [side.id, side]));
   }
@@ -109,11 +114,17 @@ export class Artwork {
     if (this.faceStyle === "flat") {
       return { fill, outline: FLAT_OUTLINE };
     }
+    if (this.ink) {
+      return { fill, ink: inkSideSettings(this.ink, this.ink.levels[level]) };
+    }
     const row = { ...this.brightnessProfile.bins[level], edges: TONE_LEVELS[level].edges };
     return { fill, hatching: hatchingSettings(row, this.hatching) };
   }
 
   shadowLook(shadow) {
+    if (this.shadowStyle === "strokes") {
+      return { ink: inkShadowSettings(this.ink || createInkValues(DEFAULT_SHADOW_LOOK)) };
+    }
     if (this.shadowStyle !== "hatch") {
       const fills = SHADOW_FILLS[this.shadowStyle];
       return { fill: { color: fills[shadow.target.kind], opacity: fills.opacity } };

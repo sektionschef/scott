@@ -3,6 +3,8 @@
 
 import { pointsToSvgString } from "./drawingUtils.js";
 import { Hatching } from "./hatching.js";
+import { InkHatching } from "./inkHatching.js";
+import { polygonBounds } from "./polygon.js";
 
 // - layer: "side" or "shadow"
 // - id: identifies the area in the studio and in its URL parameters
@@ -11,35 +13,39 @@ import { Hatching } from "./hatching.js";
 // - polygon, holes: outline in drawing coordinates
 // - brightness: how far a side is turned to the key light, from 0 (away) to 1;
 //   null for a drop shadow
+// - surface: the whole surface in perspective (see surfaces.js), for the ink looks
 export class Area {
-  constructor({ layer, id, target, polygon, holes = [], brightness = null }) {
+  constructor({ layer, id, target, polygon, holes = [], brightness = null, surface = null }) {
     this.layer = layer;
     this.id = id;
     this.target = target;
     this.polygon = polygon;
     this.holes = holes;
     this.brightness = brightness;
+    this.surface = surface || surfaceAround(polygon);
   }
 
   // `index` is the position among all visible pieces of sides.
-  static side({ cubeIndex, faceName, polygon, brightness }, index) {
+  static side({ cubeIndex, faceName, polygon, brightness, surface }, index) {
     return new Area({
       layer: "side",
       id: `face:${cubeIndex}:${faceName}:${index}`,
       target: { kind: "cube", cubeIndex, faceName },
       polygon,
       brightness,
+      surface,
     });
   }
 
   // `index` is the position among all drop shadows.
-  static shadow({ target, polygon, holes }, index) {
+  static shadow({ target, polygon, holes, surface }, index) {
     return new Area({
       layer: "shadow",
       id: `${target.kind}Shadow:${index}`,
       target,
       polygon,
       holes,
+      surface,
     });
   }
 
@@ -49,18 +55,20 @@ export class Area {
       && this.target.faceName === other.target.faceName;
   }
 
-  // `look` is { fill, outline, hatching }, each of them optional:
+  // `look` is { fill, outline, hatching, ink }, each of them optional:
   // - fill: { color, opacity }
   // - outline: { color, opacity, width }
   // - hatching: the settings of Hatching
+  // - ink: the settings of InkHatching
   // `overlay` is SVG that is put on top.
-  toSvg({ fill = null, outline = null, hatching = null }, overlay = "") {
+  toSvg({ fill = null, outline = null, hatching = null, ink = null }, overlay = "") {
     const shape = fill || outline ? this.buildShapeSvg(fill, outline) : "";
     // Sides have always been hatched across their notches; shadows keep to their outline.
     const lines = hatching
       ? new Hatching(this.polygon, hatching, { holes: this.holes, exact: this.layer === "shadow" }).toSvg()
       : "";
-    return `<g data-face-id="${this.id}" data-layer="${this.layer}">${shape}${lines}${overlay}</g>`;
+    const inkLines = ink ? new InkHatching([this.polygon, ...this.holes], this.surface, ink).toSvg() : "";
+    return `<g data-face-id="${this.id}" data-layer="${this.layer}">${shape}${lines}${inkLines}${overlay}</g>`;
   }
 
   buildShapeSvg(fill, outline) {
@@ -71,4 +79,14 @@ export class Area {
       : `stroke="none"`;
     return `<path d="${d}" ${fillSvg} ${outlineSvg} />`;
   }
+}
+
+// For areas that do not come from a scene, such as samples: a polygon with four corners
+// is its own surface, any other one gets the rectangle around it.
+function surfaceAround(polygon) {
+  const { minX, maxX, minY, maxY } = polygonBounds(polygon);
+  const corners = polygon.length === 4
+    ? polygon.map(({ x, y }) => ({ x, y }))
+    : [{ x: minX, y: minY }, { x: maxX, y: minY }, { x: maxX, y: maxY }, { x: minX, y: maxY }];
+  return { corners, shade: { along: 0, across: 1 } };
 }

@@ -15,6 +15,7 @@ import { fitCameraPosition } from "./framing.js";
 import { findHangingCubes } from "./hangingCubes.js";
 import { portableCos, portableSin } from "./portableMath.js";
 import { cubeWorldVertices, FLOOR_HALF_SIZE } from "./sceneGeometry.js";
+import { buildSurfaces } from "./surfaces.js";
 import { measure } from "./timings.js";
 import { findVisibleSides } from "./visibleSides.js";
 
@@ -363,16 +364,21 @@ export class Scene {
     this.scene.updateMatrixWorld();
     this.camera.updateMatrixWorld();
     const sides = measure("visibility", () => findVisibleSides(this, width, height));
+    const surfaces = buildSurfaces(this, width, height);
+    const floorSurface = surfaces.floor();
+    const surfaceUnder = ({ kind, cubeIndex, faceName }) => (kind === "floor"
+      ? floorSurface
+      : surfaces.shadowOnSide(sides.find((side) => side.cubeIndex === cubeIndex && side.faceName === faceName)));
     const pieces = sides.flatMap((side) => side.clippedScreenPolygons
       .map(sanitizeScreenPolygon)
       .filter(Boolean)
-      .map((polygon) => ({ ...side, polygon })));
+      .map((polygon) => ({ ...side, polygon, surface: surfaces.side(side) })));
     const shadows = measure("shadows", () => buildSceneShadows(this, width, height, sides));
     return {
       width,
       height,
       faces: pieces.map((piece, index) => Area.side(piece, index)),
-      shadows: shadows.map((shadow, index) => Area.shadow(shadow, index)),
+      shadows: shadows.map((shadow, index) => Area.shadow({ ...shadow, surface: surfaceUnder(shadow.target) }, index)),
     };
   }
 }

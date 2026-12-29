@@ -105,6 +105,15 @@
         accent-color: var(--accent);
       }
 
+      .choice {
+        display: grid;
+        grid-template-columns: 100px minmax(0, 1fr);
+        gap: 8px;
+        align-items: center;
+        margin: 6px 0;
+        font-size: 13px;
+      }
+
       .check {
         display: flex;
         gap: 6px;
@@ -192,6 +201,12 @@
         border: 1px solid var(--line);
       }
 
+      /* Controls that only make sense for the standard hatching or for an ink look. */
+      body[data-ink="1"] .standard-only,
+      body[data-ink="0"] .ink-only {
+        display: none;
+      }
+
       .scroll {
         overflow-x: auto;
       }
@@ -218,6 +233,10 @@
         align-items: center;
         margin-top: 4px;
         color: var(--muted);
+      }
+
+      .level input[type="checkbox"] {
+        justify-self: start;
       }
 
       .level output {
@@ -269,13 +288,26 @@
           <button id="reset" type="button">Back to the standard</button>
         </div>
 
-        <fieldset id="strokeControls">
+        <fieldset>
+          <legend>Look</legend>
+          <label class="choice">Hatching <select id="lookSelect"></select></label>
+          <label class="choice">Drop shadows <select id="shadowSelect">
+            <option value="dark">flat areas</option>
+            <option value="strokes">strokes</option>
+          </select></label>
+          <p>Choosing a hatching loads its values. The sliders change them.</p>
+        </fieldset>
+
+        <fieldset id="inkControls" class="ink-only">
+          <legend>Strokes of this look</legend>
+        </fieldset>
+        <fieldset id="strokeControls" class="standard-only">
           <legend>Stroke</legend>
         </fieldset>
-        <fieldset id="linesControls">
+        <fieldset id="linesControls" class="standard-only">
           <legend>Hatching lines</legend>
         </fieldset>
-        <fieldset id="circlesControls">
+        <fieldset id="circlesControls" class="standard-only">
           <legend>Small circles</legend>
           <p>For levels with a circle spacing above 0.</p>
         </fieldset>

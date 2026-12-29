@@ -18,7 +18,7 @@ const SHADOW_CONTACT_EPSILON = 1e-3;
 const SHADOW_GRAZING_LIMIT = 1e-3;
 const SHADOW_MIN_AREA_PX = 4;
 
-function keyLightDirection(keyLight) {
+export function keyLightDirection(keyLight) {
   // The key light is directional: all its rays run parallel to this vector.
   const lightPosition = keyLight.getWorldPosition(new THREE.Vector3());
   return keyLight.target.getWorldPosition(new THREE.Vector3()).sub(lightPosition).normalize();
