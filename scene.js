@@ -12,6 +12,7 @@ import { Area } from "./area.js";
 import { sanitizeScreenPolygon } from "./clipping.js";
 import { buildSceneShadows, floorShadowPoints } from "./dropShadows.js";
 import { fitCameraPosition } from "./framing.js";
+import { findHangingCubes } from "./hangingCubes.js";
 import { portableCos, portableSin } from "./portableMath.js";
 import { cubeWorldVertices, FLOOR_HALF_SIZE } from "./sceneGeometry.js";
 import { measure } from "./timings.js";
@@ -41,6 +42,15 @@ export const START_VIEW = {
 };
 const SPAWN_INTERVAL_STEPS = Math.round(DROP_DELAY_MS / 1000 / FIXED_STEP_SECONDS);
 
+const FRICTION = 0.88;
+const RESTITUTION = 0.01;
+// stepToRest() ends when no cube has moved for this long, or at the time limit.
+const REST_SECONDS = 1.1;
+const TIME_LIMIT_SECONDS = 18;
+// If a cube hangs in the air then, the pile gets this much more time to settle.
+const EXTRA_SECONDS = 6;
+const MAX_EXTRA_ROUNDS = 3;
+
 export class Scene {
   constructor({ cubeCount, aspect, random }) {
     this.random = random;
@@ -52,6 +62,10 @@ export class Scene {
     this.lights = createLights();
     this.scene.add(...Object.values(this.lights));
     this.world = createWorld();
+    this.wallSurface = new CANNON.Material("wall");
+    this.cubeSurface = new CANNON.Material("cube");
+    this.wallContact = new CANNON.ContactMaterial(this.wallSurface, this.cubeSurface, { friction: FRICTION, restitution: RESTITUTION });
+    this.world.addContactMaterial(this.wallContact);
     // Fires after the contacts are solved and before the cubes move, which is
     // also where cannon-es applies its own damping.
     this.world.addEventListener("preStep", () => this.dampCubes());
@@ -76,6 +90,10 @@ export class Scene {
     this.cubes.length = 0;
     this.wallOutlines.length = 0;
     this.stepCount = 0;
+    this.restSeconds = 0;
+    this.extraRounds = 0;
+    this.timeLimit = TIME_LIMIT_SECONDS;
+    this.wallContact.friction = FRICTION;
     this.makeGround();
     this.makeContainerWalls();
     this.setOutlinesVisible(false);
@@ -129,7 +147,7 @@ export class Scene {
   }
 
   addStaticBox(size, position, material) {
-    const body = new CANNON.Body({ mass: 0, material: new CANNON.Material("wall") });
+    const body = new CANNON.Body({ mass: 0, material: this.wallSurface });
     body.addShape(new CANNON.Box(new CANNON.Vec3(size.x / 2, size.y / 2, size.z / 2)));
     body.position.set(position.x, position.y, position.z);
     this.world.addBody(body);
@@ -184,7 +202,7 @@ export class Scene {
     const spawnHalf = Math.max(0.34, (CONTAINER_SIZE / 2) - SPAWN_INSET);
     const ringAngle = index * 2.399963229728653;
     const ringRadius = ((index % 5) / 4) * spawnHalf;
-    const body = new CANNON.Body({ mass: 1.4, material: new CANNON.Material("cube") });
+    const body = new CANNON.Body({ mass: 1.4, material: this.cubeSurface });
     body.addShape(new CANNON.Box(new CANNON.Vec3(edge / 2, edge / 2, edge / 2)));
     body.position.set(
       portableCos(ringAngle) * ringRadius,
@@ -234,6 +252,32 @@ export class Scene {
     this.world.step(FIXED_STEP_SECONDS);
     this.syncMeshes();
     this.stepCount += 1;
+  }
+
+  // Like stepFixed(), but watches for the end of the simulation: returns null
+  // while the pile moves, then "settled" or "time limit".
+  stepToRest() {
+    this.stepFixed();
+    this.restSeconds = this.isSettled ? this.restSeconds + FIXED_STEP_SECONDS : 0;
+    const isAtRest = this.restSeconds > REST_SECONDS;
+    if (!isAtRest && this.elapsedSeconds <= this.timeLimit) {
+      return null;
+    }
+    if (this.extraRounds < MAX_EXTRA_ROUNDS && findHangingCubes(this.cubes).length > 0) {
+      this.loosenCubes();
+      return null;
+    }
+    return isAtRest ? "settled" : "time limit";
+  }
+
+  // Lets hanging cubes slide down: the walls lose their friction. Only piles that
+  // need it get this, because without friction on the walls all piles are flatter.
+  loosenCubes() {
+    this.wallContact.friction = 0;
+    this.cubes.forEach(({ body }) => body.wakeUp());
+    this.restSeconds = 0;
+    this.timeLimit = this.elapsedSeconds + EXTRA_SECONDS;
+    this.extraRounds += 1;
   }
 
   dampCubes() {
@@ -382,8 +426,8 @@ function createWorld() {
   world.broadphase = new CANNON.NaiveBroadphase();
   world.allowSleep = true;
   world.solver.iterations = 12;
-  world.defaultContactMaterial.friction = 0.88;
-  world.defaultContactMaterial.restitution = 0.01;
+  world.defaultContactMaterial.friction = FRICTION;
+  world.defaultContactMaterial.restitution = RESTITUTION;
   return world;
 }
 

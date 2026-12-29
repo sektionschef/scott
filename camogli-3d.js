@@ -2263,17 +2263,11 @@ function simulateRelease() {
 
 // Advances the pile by one step. Returns true once it is final and drawn.
 function stepRelease() {
-  measure("physics", () => scene.stepFixed());
-  settledSeconds = scene.isSettled ? settledSeconds + FIXED_STEP_SECONDS : 0;
-  if (settledSeconds > 1.1) {
-    freezeScene("All cubes have settled.", "settled");
-    return true;
+  const reason = measure("physics", () => scene.stepToRest());
+  if (reason) {
+    freezeScene(reason === "settled" ? "All cubes have settled." : "Time limit reached; composition locked.", reason);
   }
-  if (scene.elapsedSeconds > SIMULATION_TIME_LIMIT_SECONDS) {
-    freezeScene("Time limit reached; composition locked.", "time limit");
-    return true;
-  }
-  return false;
+  return Boolean(reason);
 }
 
 function animate(now) {
