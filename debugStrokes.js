@@ -23,6 +23,21 @@ import {
   STANDARD_HATCHING,
   TONE_LEVELS,
 } from "./hatchingRules.js";
+import {
+  CLASSIC_LOOK,
+  createInkValues,
+  INK_CONTROLS,
+  INK_CROSS_LIMITS,
+  INK_LOOKS,
+  INK_SPACING_LIMITS,
+  INK_WIDTH_LIMITS,
+  inkSideSettings,
+  inkToParams,
+  readInkParams,
+  readLookName,
+  STANDARD_LOOK,
+} from "./inkRules.js";
+import { InkStroke } from "./inkStroke.js";
 import { Stroke } from "./stroke.js";
 
 const SAMPLE_HASH = "0x680f6a3126a1e6994f73c2d5849aeaf8d5d2a56eeebc3203571a52106258e3e5";
@@ -41,9 +56,17 @@ const paper = new Background(decodePaperPreset(params) || {}).options;
 
 let hatching = readHatchingParams(params);
 let profile = decodeLevels(params) || createDefaultBrightnessProfile();
+// The look that is tuned: its name, and its ink values or null for the classic hatching.
+let ink = readInkParams(params);
+let lookName = readLookName(params);
+let shadowStyle = ["dark", "strokes"].includes(params.get("shadowStyle")) ? params.get("shadowStyle") : defaultShadowStyle();
 let comparing = false;
 // The drawing of the pile and the rest of its look, taken from the collector view.
 let pile = null;
+
+function defaultShadowStyle() {
+  return ink ? "strokes" : "dark";
+}
 
 function setStatus(text) {
   byId("status").textContent = text;
@@ -52,8 +75,8 @@ function setStatus(text) {
 // What the views show: the tuned values, or the standard while comparing.
 function shownLook() {
   return comparing
-    ? { hatching: STANDARD_HATCHING, brightnessProfile: createDefaultBrightnessProfile(), paper }
-    : { hatching, brightnessProfile: profile, paper };
+    ? { hatching: STANDARD_HATCHING, brightnessProfile: createDefaultBrightnessProfile(), paper, ink: createInkValues(STANDARD_LOOK) }
+    : { hatching, brightnessProfile: profile, paper, ink, shadowStyle };
 }
 
 // Resolves with an image of the SVG that is ready to be painted.
@@ -113,6 +136,12 @@ function drawStrokes() {
     return [point(-length / 2), point(length / 2)];
   });
   const strokesSvg = (look, color) => {
+    if (look.ink) {
+      const settings = inkSideSettings(look.ink, look.ink.levels[2]);
+      return withSeededMathRandom(look.hatching.hatchSeed, () => aims.map(([start, end]) => (
+        `<path d="${new InkStroke(start, end, settings.width, settings.width, settings).toPath()}" fill="${color || settings.color}" />`
+      )).join(""));
+    }
     const { stroke } = hatchingSettings(look.brightnessProfile.bins[2], look.hatching);
     // Stroke moves its end points, so it gets copies.
     return withSeededMathRandom(look.hatching.hatchSeed, () => aims
@@ -121,7 +150,7 @@ function drawStrokes() {
   };
   const look = shownLook();
   // The ghost uses the same random numbers, so only the values make a difference.
-  const standard = { hatching: { ...STANDARD_HATCHING, hatchSeed: look.hatching.hatchSeed }, brightnessProfile: profile };
+  const standard = { hatching: { ...STANDARD_HATCHING, hatchSeed: look.hatching.hatchSeed }, brightnessProfile: profile, ink: createInkValues(lookName) };
   const ghosts = byId("showStandard").checked && !comparing ? `<g opacity="0.45">${strokesSvg(standard, "#d0341c")}</g>` : "";
   const aimLines = aims.map(([start, end]) => (
     `<line x1="${start.x}" y1="${start.y}" x2="${end.x}" y2="${end.y}" stroke="#4a78a8" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke" />`
@@ -343,6 +372,13 @@ function updateAddress() {
     params.delete("hatchEdgeInset");
   }
   params.set("levels", encodeLevels(profile));
+  params.set("look", lookName);
+  if (ink) {
+    inkToParams(ink).forEach(([key, value]) => params.set(key, value));
+  } else {
+    [...params.keys()].filter((key) => key.startsWith("ink")).forEach((key) => params.delete(key));
+  }
+  params.set("shadowStyle", shadowStyle);
   // An old per-face list would override the hatching.
   params.delete("studio");
   byId("collectorLink").href = `./index.html?${params}`;
@@ -362,6 +398,9 @@ function setComparing(value) {
 const refreshers = [];
 
 function refreshControls() {
+  document.body.dataset.ink = ink ? "1" : "0";
+  byId("lookSelect").value = lookName;
+  byId("shadowSelect").value = shadowStyle;
   refreshers.forEach((refresh) => refresh());
 }
 
@@ -418,7 +457,7 @@ function addSlider(parent, { label, min, max, step, digits, read, write, autoVal
 }
 
 function inkParts() {
-  const color = profile.bins[0].hatchColor || INK_COLOR;
+  const color = ink ? ink.inkColor : profile.bins[0].hatchColor || INK_COLOR;
   return { rgb: color.slice(0, 7), opacity: color.length > 7 ? parseInt(color.slice(7, 9), 16) / 255 : 1 };
 }
 
@@ -426,6 +465,10 @@ function inkParts() {
 function setInk({ rgb, opacity }) {
   const alpha = Math.round(opacity * 255);
   const color = `${rgb}${alpha === 255 ? "" : alpha.toString(16).padStart(2, "0")}`;
+  if (ink) {
+    ink.inkColor = color;
+    return;
+  }
   profile.bins.forEach((bin) => {
     bin.hatchColor = color === INK_COLOR ? null : color;
   });
@@ -478,14 +521,92 @@ function buildControls() {
   byId("linesControls").appendChild(seedRow);
 }
 
+// With the classic hatching, its controls are hidden and show the values of the first one.
+const shownInk = () => ink || Object.values(INK_LOOKS)[0].values;
+
+function buildInkControls() {
+  byId("lookSelect").innerHTML = [...Object.entries(INK_LOOKS), [CLASSIC_LOOK, { title: "Classic" }]]
+    .map(([name, { title }]) => `<option value="${name}">${title}${name === STANDARD_LOOK ? " (standard)" : ""}</option>`)
+    .join("");
+  byId("lookSelect").addEventListener("change", (event) => {
+    lookName = event.target.value;
+    ink = createInkValues(lookName);
+    shadowStyle = defaultShadowStyle();
+    refreshControls();
+    onChange();
+  });
+  byId("shadowSelect").addEventListener("change", (event) => {
+    shadowStyle = event.target.value;
+    onChange();
+  });
+  for (const { key, ...control } of INK_CONTROLS) {
+    addSlider(byId("inkControls"), {
+      ...control,
+      read: () => shownInk()[key],
+      write: (value) => {
+        ink[key] = value;
+      },
+    });
+  }
+  addSlider(byId("inkControls"), {
+    label: "Ink opacity",
+    min: 0.1,
+    max: 1,
+    step: 0.05,
+    digits: 2,
+    read: () => inkParts().opacity,
+    write: (opacity) => setInk({ ...inkParts(), opacity }),
+  });
+}
+
+// Fields for the strokes of one level, or of the drop shadow. `rowOf` finds them in the
+// values of a look.
+function addInkRow(column, rowOf, hasOutline) {
+  const fields = [["Width", "width", INK_WIDTH_LIMITS], ["Spacing", "spacing", INK_SPACING_LIMITS], ["Crossing", "cross", INK_CROSS_LIMITS]];
+  const part = document.createElement("div");
+  part.className = "ink-only";
+  part.innerHTML = fields.map(([label, , { min, max }]) => (
+    `<label>${label} <input type="number" min="${min}" max="${max}" step="0.1" /></label>`
+  )).join("") + (hasOutline ? `<label>Outline <input type="checkbox" /></label>` : "");
+  part.querySelectorAll('input[type="number"]').forEach((input, index) => {
+    const [, key, { min, max }] = fields[index];
+    input.addEventListener("input", () => {
+      const value = Number(input.value);
+      if (input.value !== "" && value >= min && value <= max) {
+        rowOf(ink)[key] = value;
+        onChange();
+      }
+    });
+    // Puts back a number that was out of range.
+    input.addEventListener("change", refreshControls);
+    refreshers.push(() => {
+      // While typing, "2." must not turn into "2".
+      if (Number(input.value) !== rowOf(shownInk())[key] || input.value === "") {
+        input.value = rowOf(shownInk())[key];
+      }
+    });
+  });
+  const outline = part.querySelector('input[type="checkbox"]');
+  if (outline) {
+    outline.addEventListener("change", () => {
+      rowOf(ink).outline = outline.checked;
+      onChange();
+    });
+    refreshers.push(() => {
+      outline.checked = rowOf(shownInk()).outline;
+    });
+  }
+  column.appendChild(part);
+}
+
 function buildLevelControls() {
   TONE_LEVELS.forEach(({ name }, index) => {
     const column = document.createElement("div");
     column.className = "level";
-    column.innerHTML = `<strong>${index + 1} ${name}</strong><output id="tone${index}"></output>`
+    column.innerHTML = `<strong>${index + 1} ${name}</strong><output id="tone${index}"></output><div class="classic-only">`
       + `<label>Lines <select>${HATCH_MODES.map((mode) => `<option>${mode}</option>`).join("")}</select></label>`
       + `<label>Spacing <input type="number" min="${MIN_SPACING_PX}" max="${MAX_SPACING_PX}" step="0.1" /></label>`
-      + `<label>Circles <input type="number" min="0" max="${MAX_SPACING_PX}" step="0.5" title="Spacing of the small circles, 0 for none" /></label>`;
+      + `<label>Circles <input type="number" min="0" max="${MAX_SPACING_PX}" step="0.5" title="Spacing of the small circles, 0 for none" /></label></div>`;
     const mode = column.querySelector("select");
     const [spacing, circles] = column.querySelectorAll("input");
     mode.addEventListener("change", () => {
@@ -509,11 +630,13 @@ function buildLevelControls() {
       spacing.value = bin.hatchSpacing;
       circles.value = bin.circleSpacing;
     });
+    addInkRow(column, ({ levels }) => levels[index], true);
     byId("levels").appendChild(column);
   });
   const shadow = document.createElement("div");
   shadow.className = "level";
   shadow.innerHTML = `<strong>Drop shadow</strong><output id="tone${SHADOW_INDEX}"></output>`;
+  addInkRow(shadow, (values) => values.shadow, false);
   byId("levels").appendChild(shadow);
 }
 
@@ -534,6 +657,7 @@ function openHash(hash) {
 }
 
 buildControls();
+buildInkControls();
 buildLevelControls();
 refreshControls();
 setComparing(false);
@@ -544,13 +668,21 @@ byId("compare").addEventListener("click", () => {
   redrawAll();
 });
 byId("reset").addEventListener("click", () => {
+  if (ink) {
+    ink = createInkValues(lookName);
+    refreshControls();
+    onChange();
+    return;
+  }
   hatching = { ...STANDARD_HATCHING };
   profile = createDefaultBrightnessProfile();
   refreshControls();
   onChange();
 });
 byId("copyValues").addEventListener("click", () => {
-  const values = { hatching, levels: profile.bins.map(({ bin, ...level }) => level) };
+  const values = ink
+    ? { look: lookName, shadowStyle, ...ink }
+    : { look: lookName, shadowStyle, hatching, levels: profile.bins.map(({ bin, ...level }) => level) };
   copyText(JSON.stringify(values, null, 2), "Values copied. Paste them into the chat to make them the standard.");
 });
 byId("copyLink").addEventListener("click", () => {

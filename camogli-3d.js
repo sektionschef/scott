@@ -21,6 +21,7 @@ import {
   readHatchingParams,
   TONE_LEVELS,
 } from "./hatchingRules.js";
+import { inkToParams, readInkParams, readLookName } from "./inkRules.js";
 import { createMulberry32, sanitizeHexColor, sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
 import { FallRecording } from "./fallRecording.js";
 import { FRAMINGS, STANDARD_FRAMING } from "./framing.js";
@@ -473,6 +474,9 @@ function parseStudioGlobalsFromUrl(search) {
   return globals;
 }
 
+// The values of the ink look, or null for the classic hatching.
+const INK = readInkParams(searchParams);
+
 // The standard look plus any URL overrides, as they are when the page loads.
 const DEFAULT_LOOK = {
   hatching: parseStudioGlobalsFromUrl(searchParams),
@@ -488,7 +492,8 @@ const DEFAULT_LOOK = {
     noiseOctaves: Math.round(readNumberParam("noiseOctaves", 1, 1, 5)),
     noiseSeed: Math.round(readNumberParam("noiseSeed", 1, 1, 9999)),
   },
-  shadowStyle: SHADOW_STYLES.includes(searchParams.get("shadowStyle")) ? searchParams.get("shadowStyle") : "dark",
+  ink: INK,
+  shadowStyle: SHADOW_STYLES.includes(searchParams.get("shadowStyle")) ? searchParams.get("shadowStyle") : (INK ? "strokes" : "dark"),
 };
 
 // The studio's checkbox switches to the coloured shadows and back.
@@ -499,7 +504,7 @@ function selectedShadowStyle() {
   if (shadowColorToggle.checked) {
     return "color";
   }
-  return DEFAULT_LOOK.shadowStyle === "color" ? "dark" : DEFAULT_LOOK.shadowStyle;
+  return DEFAULT_LOOK.shadowStyle === "color" ? (INK ? "strokes" : "dark") : DEFAULT_LOOK.shadowStyle;
 }
 
 function buildLabStudioState(parsedScene) {
@@ -716,7 +721,9 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   title.style.letterSpacing = "0.04em";
 
   const hint = document.createElement("p");
-  hint.textContent = "Tune paper, global hatch, and tone levels. Click any face to edit the hatching of its level.";
+  hint.textContent = INK
+    ? "Tune paper, frame and background. The hatching is tuned in debugStrokes.html."
+    : "Tune paper, global hatch, and tone levels. Click any face to edit the hatching of its level.";
   hint.style.margin = "0 0 14px";
   hint.style.color = "#9aa7b7";
   hint.style.fontSize = "12px";
@@ -736,6 +743,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
       hatching: labGlobals,
       brightnessProfile: labState.brightnessProfile,
       paper: labState.paperOptions,
+      ink: DEFAULT_LOOK.ink,
       appearance: labState.visualOptions,
       shadowStyle: selectedShadowStyle(),
       sides: labState.studioState?.sides,
@@ -1694,6 +1702,9 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   copyParamsBtn.addEventListener("click", async () => {
     const gv = labGlobals;
     const parts = [
+      `look=${readLookName(searchParams)}`,
+      `shadowStyle=${selectedShadowStyle()}`,
+      ...(INK ? inkToParams(INK).map(([key, value]) => `${key}=${encodeURIComponent(value)}`) : []),
       `hatchWidth=${gv.hatchWidth.toFixed(2)}`,
       `hatchJitter=${gv.hatchJitter.toFixed(2)}`,
       `hatchBend=${gv.hatchBend.toFixed(2)}`,
@@ -1961,9 +1972,12 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   const actionsAccordion = createAccordion("Actions", true);
   actionsAccordion.content.appendChild(sceneActions);
 
-  sceneSection.appendChild(globalAccordion.details);
-  sceneSection.appendChild(sideAccordion.details);
-  sceneSection.appendChild(brightnessBinsAccordion.details);
+  // These sections tune the classic hatching and have no effect on an ink look.
+  if (!INK) {
+    sceneSection.appendChild(globalAccordion.details);
+    sceneSection.appendChild(sideAccordion.details);
+    sceneSection.appendChild(brightnessBinsAccordion.details);
+  }
   sceneSection.appendChild(paperAccordion.details);
   sceneSection.appendChild(appearanceAccordion.details);
   sceneSection.appendChild(presetAccordion.details);

@@ -107,7 +107,7 @@ function sweepLineAcrossPolygon(points, sweepDir, lineOffset, hatchDir) {
 
 // All stretches of a sweep line inside an area with holes or notches.
 // `rings` is the outline followed by the holes.
-function sweepLineInsideRings(rings, sweepDir, lineOffset, hatchDir) {
+export function sweepLineInsideRings(rings, sweepDir, lineOffset, hatchDir) {
   const crossings = [];
   for (const ring of rings) {
     ring.forEach((a, index) => {

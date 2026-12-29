@@ -105,6 +105,15 @@
         accent-color: var(--accent);
       }
 
+      .choice {
+        display: grid;
+        grid-template-columns: 100px minmax(0, 1fr);
+        gap: 8px;
+        align-items: center;
+        margin: 6px 0;
+        font-size: 13px;
+      }
+
       .check {
         display: flex;
         gap: 6px;
@@ -192,6 +201,12 @@
         border: 1px solid var(--line);
       }
 
+      /* Controls that only make sense for the classic hatching or for an ink look. */
+      body[data-ink="1"] .classic-only,
+      body[data-ink="0"] .ink-only {
+        display: none;
+      }
+
       .scroll {
         overflow-x: auto;
       }
@@ -218,6 +233,10 @@
         align-items: center;
         margin-top: 4px;
         color: var(--muted);
+      }
+
+      .level input[type="checkbox"] {
+        justify-self: start;
       }
 
       .level output {
@@ -266,16 +285,29 @@
         <p>Drawn with the classes of the collector view.</p>
         <div class="row">
           <button id="compare" type="button" aria-pressed="false" title="Your values are kept.">Show the standard</button>
-          <button id="reset" type="button">Back to the standard</button>
+          <button id="reset" type="button">Reset this look</button>
         </div>
 
-        <fieldset id="strokeControls">
+        <fieldset>
+          <legend>Look</legend>
+          <label class="choice">Hatching <select id="lookSelect"></select></label>
+          <label class="choice">Drop shadows <select id="shadowSelect">
+            <option value="dark">flat areas</option>
+            <option value="strokes">strokes</option>
+          </select></label>
+          <p>Choosing a hatching loads its values. The sliders change them.</p>
+        </fieldset>
+
+        <fieldset id="inkControls" class="ink-only">
+          <legend>Strokes of this look</legend>
+        </fieldset>
+        <fieldset id="strokeControls" class="classic-only">
           <legend>Stroke</legend>
         </fieldset>
-        <fieldset id="linesControls">
+        <fieldset id="linesControls" class="classic-only">
           <legend>Hatching lines</legend>
         </fieldset>
-        <fieldset id="circlesControls">
+        <fieldset id="circlesControls" class="classic-only">
           <legend>Small circles</legend>
           <p>For levels with a circle spacing above 0.</p>
         </fieldset>
@@ -299,7 +331,7 @@
             <div class="row">
               <label class="view-option">Length <input id="viewLength" type="range" min="20" max="400" step="5" value="80" /><span id="viewLengthValue"></span></label>
               <label class="view-option">Direction <input id="viewAngle" type="range" min="0" max="175" step="5" value="10" /><span id="viewAngleValue"></span></label>
-              <label class="view-option"><input id="showStandard" type="checkbox" checked /> Standard in red</label>
+              <label class="view-option"><input id="showStandard" type="checkbox" checked /> Untuned strokes in red</label>
             </div>
           </div>
           <svg id="strokeView" role="img" aria-label="Three strokes, enlarged"></svg>
