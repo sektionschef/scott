@@ -17,7 +17,8 @@ import {
   TONE_LEVELS,
 } from "./hatchingRules.js";
 import { createMulberry32, sanitizeHexColor, sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
-import { DROP_DELAY_MS, FIXED_STEP_SECONDS, Scene } from "./scene.js";
+import { FRAMINGS, STANDARD_FRAMING } from "./framing.js";
+import { DROP_DELAY_MS, FIXED_STEP_SECONDS, Scene, START_VIEW } from "./scene.js";
 
 // The cubes have Seed.rand to themselves. Everything else that asks for random
 // numbers, such as Three.js for the ids of its objects, gets a generator of its
@@ -237,10 +238,12 @@ if (RELEASE_MODE) {
 const RELEASE_MAX_STEPS_PER_FRAME = 12;
 const SIMULATION_TIME_LIMIT_SECONDS = 18;
 const VIEW_STORAGE_KEY = "camogli3d.defaultView";
-const FALLBACK_VIEW = {
-  camera: { x: 11, y: 9.5, z: 13 },
-  target: { x: 0, y: 1.5, z: 0.2 },
-};
+const PICTURE_FILL = FRAMINGS[searchParams.get("framing")] ?? FRAMINGS[STANDARD_FRAMING];
+// In the studio, a view that the user has chosen must not be replaced.
+let viewChosenByUser = false;
+controls.addEventListener("start", () => {
+  viewChosenByUser = true;
+});
 
 controls.addEventListener("change", () => {
   renderScene();
@@ -2220,6 +2223,10 @@ function exportGrayscaleSceneToSvg() {
 }
 
 function applyView(view) {
+  // Use up the momentum of an earlier drag, which would turn the new view.
+  controls.enableDamping = false;
+  controls.update();
+  controls.enableDamping = true;
   scene.camera.position.set(view.camera.x, view.camera.y, view.camera.z);
   controls.target.set(view.target.x, view.target.y, view.target.z);
   controls.update();
@@ -2240,23 +2247,18 @@ function getCurrentView() {
   };
 }
 
-function loadDefaultView() {
+// View saved in the studio, or null.
+function readSavedView() {
   if (RELEASE_MODE) {
     // Studio-saved views would make tokens differ between browsers.
-    return FALLBACK_VIEW;
+    return null;
   }
   try {
     const saved = window.localStorage.getItem(VIEW_STORAGE_KEY);
-    if (!saved) {
-      return FALLBACK_VIEW;
-    }
-    const parsed = JSON.parse(saved);
-    if (!parsed?.camera || !parsed?.target) {
-      return FALLBACK_VIEW;
-    }
-    return parsed;
+    const parsed = saved ? JSON.parse(saved) : null;
+    return parsed?.camera && parsed?.target ? parsed : null;
   } catch (error) {
-    return FALLBACK_VIEW;
+    return null;
   }
 }
 
@@ -2274,6 +2276,9 @@ function saveCurrentViewAsDefault() {
 function freezeScene(statusDetail, reason) {
   freezeFrame = true;
   setWallOutlinesVisible(false);
+  if (!viewChosenByUser) {
+    focusCamera();
+  }
   updateStatus("Frozen frame", statusDetail);
   finalizeReleaseArtwork(reason);
 }
@@ -2362,8 +2367,11 @@ function animate(now) {
   animationFrameId = window.requestAnimationFrame(animate);
 }
 
+// The saved view, else the settled pile fills the picture. While cubes still
+// fall, the camera stays back.
 function focusCamera() {
-  applyView(loadDefaultView());
+  viewChosenByUser = false;
+  applyView(readSavedView() || (freezeFrame ? scene.frameCubes(PICTURE_FILL) : START_VIEW));
   renderScene();
 }
 

@@ -13,7 +13,8 @@ import {
 } from "./hatchingRules.js";
 import { pointsToSvgString, sanitizeHexColor, withSeededMathRandom } from "./drawingUtils.js";
 
-const EXPORT_FRAME_PX = 36;
+// Width of the white frame around the picture.
+export const FRAME_WIDTH_PX = 36;
 export const EXPORT_FRAME_COLOR = "#f2f2f2";
 export const EXPORT_BACKGROUND_COLOR = "#121212";
 
@@ -165,7 +166,7 @@ function buildSvgNoiseLayer(width, height, idPrefix, visualOptions = {}) {
 function buildSvgFrameParts(width, height, idPrefix = "exportFrame", visualOptions = {}) {
   const frameColor = sanitizeHexColor(visualOptions.frameColor, EXPORT_FRAME_COLOR);
   const backgroundColor = sanitizeHexColor(visualOptions.backgroundColor, EXPORT_BACKGROUND_COLOR);
-  const frame = Math.max(0, Math.min(EXPORT_FRAME_PX, Math.floor(Math.min(width, height) * 0.12)));
+  const frame = Math.max(0, Math.min(FRAME_WIDTH_PX, Math.floor(Math.min(width, height) * 0.12)));
   if (frame <= 0 || width <= 2 || height <= 2) {
     return {
       defs: "",

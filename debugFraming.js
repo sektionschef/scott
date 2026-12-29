@@ -1,0 +1,180 @@
+// Debug page for the distance of the camera: the same piles in every framing,
+// with the bounds of what is drawn and the margins to the white frame.
+//
+// The bounds are measured on the finished drawing, not taken from framing.js, so
+// a mistake in the framing shows here.
+//
+// URL parameters: first, count, framings (comma-separated), hatched=0, guides=0,
+// and hashes (comma-separated) instead of the numbered test piles.
+
+import { Artwork, FRAME_WIDTH_PX } from "./artwork.js";
+import { FRAMINGS, STANDARD_FRAMING } from "./framing.js";
+import { FIXED_STEP_SECONDS, Scene, START_VIEW } from "./scene.js";
+
+const WIDTH = 1600;
+const HEIGHT = 900;
+const CUBE_COUNT = 30;
+// The same end of the simulation as in the collector view (camogli-3d.js).
+const SETTLED_SECONDS = 1.1;
+const TIME_LIMIT_SECONDS = 18;
+const OLD_VIEW = "old view";
+// Half the width of the box that catches the cubes, and more than a pile is high.
+const BOX_LIMIT = { side: 2.6, height: 10 };
+
+const node = (id) => document.getElementById(id);
+const params = new URLSearchParams(window.location.search);
+let currentRun = 0;
+
+async function testHash(index) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`scott-3d-${index}`));
+  return `0x${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function settlePile(hash) {
+  const scene = new Scene({ cubeCount: CUBE_COUNT, aspect: WIDTH / HEIGHT, random: Seed.createRandom(hash) });
+  scene.build();
+  let settledSeconds = 0;
+  while (settledSeconds <= SETTLED_SECONDS && scene.elapsedSeconds <= TIME_LIMIT_SECONDS) {
+    scene.stepFixed();
+    settledSeconds = scene.isSettled ? settledSeconds + FIXED_STEP_SECONDS : 0;
+  }
+  return scene;
+}
+
+function setView(scene, framing) {
+  if (framing === OLD_VIEW) {
+    scene.camera.position.copy(START_VIEW.camera);
+    scene.camera.lookAt(START_VIEW.target.x, START_VIEW.target.y, START_VIEW.target.z);
+  } else {
+    scene.frameCubes(FRAMINGS[framing]);
+  }
+}
+
+function boundsOf(areas) {
+  const points = areas.flatMap((area) => area.polygon);
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+  return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+}
+
+// Distance to the inner edge of the white frame; negative where the pile runs out.
+function marginsOf({ left, right, top, bottom }) {
+  return {
+    left: Math.round(left - FRAME_WIDTH_PX),
+    right: Math.round(WIDTH - FRAME_WIDTH_PX - right),
+    top: Math.round(top - FRAME_WIDTH_PX),
+    bottom: Math.round(HEIGHT - FRAME_WIDTH_PX - bottom),
+  };
+}
+
+function guidesSvg(cubes, all, margins) {
+  const rect = ({ left, right, top, bottom }, color, extra = "") => (
+    `<rect x="${left}" y="${top}" width="${right - left}" height="${bottom - top}" fill="none" stroke="${color}" stroke-width="4" ${extra}/>`
+  );
+  const inner = { left: FRAME_WIDTH_PX, right: WIDTH - FRAME_WIDTH_PX, top: FRAME_WIDTH_PX, bottom: HEIGHT - FRAME_WIDTH_PX };
+  const clampX = (x) => Math.min(WIDTH - 90, Math.max(90, x));
+  const clampY = (y) => Math.min(HEIGHT - 60, Math.max(75, y));
+  const middle = { x: (all.left + all.right) / 2, y: (all.top + all.bottom) / 2 };
+  const label = (x, y, text) => (
+    `<text x="${clampX(x)}" y="${clampY(y)}" text-anchor="middle" font-family="sans-serif" font-size="34" font-weight="600" fill="#b8431f" stroke="#f5f1e8" stroke-width="8" paint-order="stroke">${text}</text>`
+  );
+  const line = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#b8431f" stroke-width="3" />`;
+  return `<svg viewBox="0 0 ${WIDTH} ${HEIGHT}">`
+    + rect(inner, "#7d5f3e")
+    + rect(cubes, "#1a6fb0", 'stroke-dasharray="16 10"')
+    + rect(all, "#b8431f", 'stroke-dasharray="16 10"')
+    + line(inner.left, middle.y, all.left, middle.y) + line(all.right, middle.y, inner.right, middle.y)
+    + line(middle.x, inner.top, middle.x, all.top) + line(middle.x, all.bottom, middle.x, inner.bottom)
+    + label((inner.left + all.left) / 2, middle.y - 14, margins.left)
+    + label((inner.right + all.right) / 2, middle.y - 14, margins.right)
+    + label(middle.x + 60, (inner.top + all.top) / 2 + 12, margins.top)
+    + label(middle.x + 60, (inner.bottom + all.bottom) / 2 + 12, margins.bottom)
+    + "</svg>";
+}
+
+function buildFigure(scene, framing, { hatched, guides }) {
+  setView(scene, framing);
+  const drawing = scene.capture(WIDTH, HEIGHT);
+  const cubes = boundsOf(drawing.faces);
+  const all = boundsOf([...drawing.faces, ...drawing.shadows]);
+  const margins = marginsOf(all);
+  const isCropped = Object.values(margins).some((margin) => margin < 0);
+  const share = Math.round(((all.bottom - all.top) / HEIGHT) * 100);
+
+  // As an image, every drawing keeps the ids of its filters to itself.
+  const svg = new Artwork({ faceStyle: hatched ? "hatched" : "flat" }).toSvg(drawing);
+  const figure = document.createElement("figure");
+  figure.innerHTML = `<div class="stack"><img alt="Pile of cubes, framing ${framing}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}" /></div>`
+    + `<figcaption><strong>${framing}</strong>${framing === STANDARD_FRAMING ? " (standard)" : ""}: ${share} % of the height`
+    + `${isCropped ? ', <span class="warning">runs out of the picture</span>' : ""}</figcaption>`;
+  if (guides) {
+    figure.firstChild.insertAdjacentHTML("beforeend", guidesSvg(cubes, all, margins));
+  }
+  figure.dataset.framing = framing;
+  figure.dataset.margins = JSON.stringify(margins);
+  return figure;
+}
+
+function hasStrayCube(scene) {
+  return scene.cubes.some(({ body: { position } }) => (
+    position.y > BOX_LIMIT.height || Math.max(Math.abs(position.x), Math.abs(position.z)) > BOX_LIMIT.side
+  ));
+}
+
+// Lets the browser show what is finished before the next pile is computed.
+const nextFrame = () => new Promise((resolve) => { setTimeout(resolve, 0); });
+
+async function draw() {
+  const run = ++currentRun;
+  const first = Math.max(0, Math.round(Number(node("first").value) || 0));
+  const count = Math.min(50, Math.max(1, Math.round(Number(node("count").value) || 1)));
+  const framings = [...document.querySelectorAll("[name=framing]:checked")].map((input) => input.value);
+  const options = { hatched: node("hatched").checked, guides: node("guides").checked };
+  const givenHashes = (params.get("hashes") || "").split(",").filter((hash) => /^0x[0-9a-f]{64}$/i.test(hash));
+  const total = givenHashes.length || count;
+  const piles = node("piles");
+  piles.replaceChildren();
+  piles.style.setProperty("--columns", String(Math.max(1, framings.length)));
+
+  for (let i = 0; i < total; i += 1) {
+    node("status").textContent = `Drawing pile ${i + 1} of ${total}`;
+    await nextFrame();
+    const hash = givenHashes[i]?.toLowerCase() || await testHash(first + i);
+    if (run !== currentRun) {
+      return;
+    }
+    const scene = settlePile(hash);
+    const title = document.createElement("div");
+    title.className = "hash";
+    title.innerHTML = `${givenHashes.length ? "Pile" : `Pile ${first + i}`} <a href="./index.html?hash=${hash}"><code>${hash}</code></a>`
+      + `${hasStrayCube(scene) ? ' <span class="warning">A cube has left the box, so the view stays far away.</span>' : ""}`;
+    const row = document.createElement("div");
+    row.className = "row";
+    piles.append(title, row);
+    for (const framing of framings) {
+      row.append(buildFigure(scene, framing, options));
+      await nextFrame();
+      if (run !== currentRun) {
+        return;
+      }
+    }
+  }
+  node("status").textContent = "Done";
+}
+
+const chosen = (params.get("framings") || [OLD_VIEW, ...Object.keys(FRAMINGS)].join(",")).split(",");
+node("framings").innerHTML = [OLD_VIEW, ...Object.keys(FRAMINGS)].map((name) => (
+  `<label><input type="checkbox" name="framing" value="${name}" ${chosen.includes(name) ? "checked" : ""} /> ${name}</label>`
+)).join(" ");
+for (const id of ["first", "count"]) {
+  if (params.has(id)) {
+    node(id).value = params.get(id);
+  }
+}
+node("hatched").checked = params.get("hatched") !== "0";
+node("guides").checked = params.get("guides") !== "0";
+node("controls").addEventListener("submit", (event) => {
+  event.preventDefault();
+  draw();
+});
+draw();
