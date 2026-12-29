@@ -12,9 +12,13 @@ import { Background, decodePaperPreset, encodePaperPreset, PAPER_CONTROLS, STAND
 import {
   assignToneLevels,
   createDefaultBrightnessProfile,
+  decodeLevels,
   defaultShadowHatching,
+  encodeLevels,
+  HATCHING_CONTROLS,
+  MAX_SPACING_PX,
   MIN_SPACING_PX,
-  STANDARD_HATCHING,
+  readHatchingParams,
   TONE_LEVELS,
 } from "./hatchingRules.js";
 import { createMulberry32, sanitizeHexColor, sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
@@ -90,8 +94,6 @@ const RESET_STATE_STORAGE_KEYS = [
 ];
 // Version 4 of the "studio" URL parameter has spacings in pixels.
 const STUDIO_PAYLOAD_VERSION = 4;
-// Largest spacing that the studio's sliders offer, in pixels.
-const MAX_SPACING_PX = 30;
 let pendingLayoutRestore = false;
 
 const CANVAS_ASPECT = 16 / 9;
@@ -418,33 +420,7 @@ function sanitizeStudioParamValue(value, fallback, min = null, max = null) {
 }
 
 function parseStudioGlobalsFromUrl(search) {
-  const globals = { ...STANDARD_HATCHING };
-
-  // Number(null) is 0, so a missing parameter must not reach Number().
-  const readNumber = (key) => (search.get(key) === null ? Number.NaN : Number(search.get(key)));
-  const direct = {
-    hatchWidth: readNumber("hatchWidth"),
-    hatchJitter: readNumber("hatchJitter"),
-    hatchBend: readNumber("hatchBend"),
-    hatchSeed: readNumber("hatchSeed"),
-    hatchTrimRatio: readNumber("hatchTrimRatio"),
-    hatchMinVisible: readNumber("hatchMinVisible"),
-    circleRadius: readNumber("circleRadius"),
-    circleJitter: readNumber("circleJitter"),
-    hatchEdgeInset: search.get("hatchEdgeInset") === null ? null : readNumber("hatchEdgeInset"),
-  };
-
-  globals.hatchWidth = sanitizeStudioParamValue(direct.hatchWidth, globals.hatchWidth, 0.2, 3);
-  globals.hatchJitter = sanitizeStudioParamValue(direct.hatchJitter, globals.hatchJitter, 0, 2);
-  globals.hatchBend = sanitizeStudioParamValue(direct.hatchBend, globals.hatchBend, -0.4, 0.4);
-  globals.hatchSeed = sanitizeIntegerSeed(direct.hatchSeed, globals.hatchSeed);
-  globals.hatchTrimRatio = sanitizeStudioParamValue(direct.hatchTrimRatio, globals.hatchTrimRatio, 0, 0.9);
-  globals.hatchMinVisible = sanitizeStudioParamValue(direct.hatchMinVisible, globals.hatchMinVisible, 0, 50);
-  globals.circleRadius = sanitizeStudioParamValue(direct.circleRadius, globals.circleRadius, 0.1, 3);
-  globals.circleJitter = sanitizeStudioParamValue(direct.circleJitter, globals.circleJitter, 0, 1);
-  globals.hatchEdgeInset = direct.hatchEdgeInset === null
-    ? globals.hatchEdgeInset
-    : sanitizeStudioParamValue(direct.hatchEdgeInset, globals.hatchEdgeInset ?? 2, 0, 50);
+  const globals = readHatchingParams(search);
 
   const studioPayload = search.get("studio");
   if (studioPayload) {
@@ -500,6 +476,8 @@ function parseStudioGlobalsFromUrl(search) {
 // The standard look plus any URL overrides, as they are when the page loads.
 const DEFAULT_LOOK = {
   hatching: parseStudioGlobalsFromUrl(searchParams),
+  // null stands for the standard levels.
+  brightnessProfile: decodeLevels(searchParams),
   paper: { ...STANDARD_PAPER, ...decodePaperPreset(searchParams) },
   appearance: {
     frameColor: sanitizeHexColor(searchParams.get("frameColor"), EXPORT_FRAME_COLOR),
@@ -834,7 +812,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     }
   }
 
-  labState.brightnessProfile = normalizeBrightnessProfile(readExportBrightnessProfileFromStorage());
+  labState.brightnessProfile = normalizeBrightnessProfile(DEFAULT_LOOK.brightnessProfile || readExportBrightnessProfileFromStorage());
   const sceneSection = document.createElement("div");
 
   function applyLabBackgroundColor() {
@@ -982,13 +960,11 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   edgeInsetRow.appendChild(edgeInsetValueInput);
   edgeInsetRow.appendChild(edgeInsetSlider);
 
-  sceneSlidersRoot.appendChild(createSceneSlider("Hatch Width",    "hatchWidth",    0.2,  3,    0.05));
-  sceneSlidersRoot.appendChild(createSceneSlider("Hatch Jitter",   "hatchJitter",   0,    2,    0.05));
-  sceneSlidersRoot.appendChild(createSceneSlider("Hatch Bend",     "hatchBend",    -0.4,  0.4,  0.01));
-  sceneSlidersRoot.appendChild(createSceneSlider("Trim Ratio",     "hatchTrimRatio",0,    0.9,  0.01));
-  sceneSlidersRoot.appendChild(createSceneSlider("Min Visible",    "hatchMinVisible",0,   20,   0.5));
-  sceneSlidersRoot.appendChild(createSceneSlider("Circle Radius",  "circleRadius",  0.1,  3,    0.05));
-  sceneSlidersRoot.appendChild(createSceneSlider("Circle Jitter",  "circleJitter",  0,    1,    0.05));
+  for (const { label, key, min, max, step, auto } of HATCHING_CONTROLS) {
+    if (!auto) {
+      sceneSlidersRoot.appendChild(createSceneSlider(label, key, min, max, step));
+    }
+  }
   sceneSlidersRoot.appendChild(edgeInsetRow);
 
   const faceSection = document.createElement("div");
@@ -1484,6 +1460,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
       "hatchWidth",
       "hatchJitter",
       "hatchBend",
+      "hatchWholePixels",
       "hatchEdgeInset",
       "hatchTrimRatio",
       "hatchMinVisible",
@@ -1721,7 +1698,9 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
       `hatchWidth=${gv.hatchWidth.toFixed(2)}`,
       `hatchJitter=${gv.hatchJitter.toFixed(2)}`,
       `hatchBend=${gv.hatchBend.toFixed(2)}`,
+      `hatchWholePixels=${gv.hatchWholePixels ? 1 : 0}`,
       `hatchSeed=${Math.round(gv.hatchSeed)}`,
+      `levels=${encodeURIComponent(encodeLevels(labState.brightnessProfile))}`,
       `hatchTrimRatio=${gv.hatchTrimRatio.toFixed(2)}`,
       `hatchMinVisible=${gv.hatchMinVisible.toFixed(1)}`,
       `circleRadius=${gv.circleRadius.toFixed(2)}`,

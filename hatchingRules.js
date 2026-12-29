@@ -1,24 +1,47 @@
 // The hatching look: the standard values, the scale of tones for the cube sides,
 // and the rules that pick a tone for every side.
 
-import { sanitizeSvgColor } from "./drawingUtils.js";
+import { sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
 
 // Standard hatching look, used by the collector view and the studio.
 export const STANDARD_HATCHING = {
-  hatchWidth: 1.0,
-  hatchJitter: 1.85,
-  hatchBend: -0.02,
+  hatchWidth: 1.6,
+  hatchJitter: 1.1,
+  // The side of the bend is random, so only its size counts.
+  hatchBend: 0.02,
+  hatchWholePixels: true,
   hatchSeed: 1,
   hatchEdgeInset: null,
-  hatchTrimRatio: 0.06,
-  hatchMinVisible: 0,
-  circleRadius: 0.25,
-  circleJitter: 1.0,
+  hatchTrimRatio: 0.16,
+  hatchMinVisible: 3.5,
+  circleRadius: 0.5,
+  circleJitter: 0.5,
 };
 
-const INK_COLOR = "#0f0f0f";
+// The numbers of STANDARD_HATCHING that can be tuned, for the controls of the studio
+// and the stroke studio and as limits for URL parameters. Values outside these limits
+// would have no effect or none that can be used. `group` is "stroke", "lines" or
+// "circles"; an `auto` control can also be null, then it follows from width and jitter.
+export const HATCHING_CONTROLS = [
+  { key: "hatchWidth", group: "stroke", label: "Pen width", min: 0.8, max: 3, step: 0.05, digits: 2 },
+  { key: "hatchJitter", group: "stroke", label: "Stray of the ends (px)", min: 0.25, max: 4, step: 0.05, digits: 2 },
+  { key: "hatchBend", group: "stroke", label: "Bend", min: 0.01, max: 0.4, step: 0.01, digits: 2 },
+  { key: "hatchTrimRatio", group: "lines", label: "Gap at the outline (share of the line)", min: 0, max: 0.32, step: 0.01, digits: 2 },
+  { key: "hatchEdgeInset", group: "lines", label: "Largest gap (px)", min: 0, max: 20, step: 0.5, digits: 1, auto: true },
+  { key: "hatchMinVisible", group: "lines", label: "Shortest line (px)", min: 0, max: 40, step: 0.5, digits: 1 },
+  { key: "circleRadius", group: "circles", label: "Circle radius", min: 0.15, max: 3, step: 0.05, digits: 2 },
+  { key: "circleJitter", group: "circles", label: "Circle stray", min: 0, max: 0.9, step: 0.05, digits: 2 },
+];
+
+// Not quite opaque, so that crossing strokes are darker where they meet.
+export const INK_COLOR = "#121212a6";
 // Closer lines would merge into a black area and make the file huge.
 export const MIN_SPACING_PX = 1;
+// Largest spacing that can be set, in pixels.
+export const MAX_SPACING_PX = 30;
+export const HATCH_MODES = ["none", "single", "cross"];
+// Neighbouring levels should differ by at least this much darkness to be told apart.
+export const MIN_TONE_STEP = 0.03;
 
 // The scale of tones, from the lightest to the darkest side. `minBrightness` is
 // where a level begins (see Area.brightness), spacings are in pixels at the
@@ -27,11 +50,11 @@ export const MIN_SPACING_PX = 1;
 // are chosen by the tone they give in the finished drawing, which
 // debugBrightness.html measures: check there after every change.
 export const TONE_LEVELS = [
-  { name: "lightest", minBrightness: 0.92, hatchMode: "single", hatchSpacing: 24, circleSpacing: 0, edges: true },
-  { name: "light", minBrightness: 0.75, hatchMode: "single", hatchSpacing: 6.5, circleSpacing: 0, edges: true },
-  { name: "medium", minBrightness: 0.58, hatchMode: "cross", hatchSpacing: 6, circleSpacing: 0, edges: false },
-  { name: "dark", minBrightness: 0.4, hatchMode: "cross", hatchSpacing: 3.8, circleSpacing: 0, edges: false },
-  { name: "darkest", minBrightness: 0, hatchMode: "cross", hatchSpacing: 2.6, circleSpacing: 5, edges: false },
+  { name: "lightest", minBrightness: 0.92, hatchMode: "single", hatchSpacing: 25, circleSpacing: 0, edges: true },
+  { name: "light", minBrightness: 0.75, hatchMode: "single", hatchSpacing: 7, circleSpacing: 0, edges: true },
+  { name: "medium", minBrightness: 0.58, hatchMode: "single", hatchSpacing: 3, circleSpacing: 0, edges: false },
+  { name: "dark", minBrightness: 0.4, hatchMode: "cross", hatchSpacing: 3, circleSpacing: 0, edges: false },
+  { name: "darkest", minBrightness: 0, hatchMode: "cross", hatchSpacing: 3, circleSpacing: 3, edges: false },
 ];
 
 function levelFromBrightness(brightness) {
@@ -72,6 +95,63 @@ export function createDefaultBrightnessProfile() {
   };
 }
 
+// Reads the hatching from URL parameters named like the entries of STANDARD_HATCHING.
+// Missing and invalid ones keep the standard, the others are moved into their limits.
+export function readHatchingParams(searchParams) {
+  const hatching = { ...STANDARD_HATCHING };
+  for (const { key, min, max } of HATCHING_CONTROLS) {
+    // Number(null) is 0, so a missing parameter must not reach Number().
+    const raw = searchParams.get(key);
+    const value = raw ? Number(raw) : Number.NaN;
+    if (Number.isFinite(value)) {
+      hatching[key] = Math.min(max, Math.max(min, key === "hatchBend" ? Math.abs(value) : value));
+    }
+  }
+  hatching.hatchSeed = sanitizeIntegerSeed(searchParams.get("hatchSeed") || Number.NaN, STANDARD_HATCHING.hatchSeed);
+  if (searchParams.has("hatchWholePixels")) {
+    hatching.hatchWholePixels = searchParams.get("hatchWholePixels") !== "0";
+  }
+  return hatching;
+}
+
+// The counterpart of readHatchingParams, as a list of [name, value].
+export function hatchingToParams(hatching) {
+  return Object.entries(hatching)
+    .filter(([key, value]) => key in STANDARD_HATCHING && value !== null)
+    .map(([key, value]) => [key, typeof value === "boolean" ? String(Number(value)) : String(value)]);
+}
+
+// The tone levels as the URL parameter `levels`: mode, line spacing, circle spacing
+// and, if it differs from the standard, the ink of every level, such as
+// "single_25_0,single_7_0,single_3_0,cross_3_0,cross_3_3_#203040".
+export function encodeLevels({ bins }) {
+  return bins
+    .map(({ hatchMode, hatchSpacing, circleSpacing, hatchColor }) => (
+      [hatchMode, hatchSpacing, circleSpacing, hatchColor].filter((part) => part !== null).join("_")
+    ))
+    .join(",");
+}
+
+// Returns null if the parameter is missing or damaged.
+export function decodeLevels(searchParams) {
+  const rows = (searchParams.get("levels") || "").split(",").map((row) => row.split("_"));
+  const profile = createDefaultBrightnessProfile();
+  const isValid = rows.length === profile.bins.length && rows.every(([mode, spacing, circleSpacing]) => (
+    HATCH_MODES.includes(mode) && Number(spacing) > 0 && Number(circleSpacing) >= 0
+  ));
+  if (!isValid) {
+    return null;
+  }
+  profile.bins.forEach((bin, index) => {
+    const [hatchMode, spacing, circleSpacing, color] = rows[index];
+    bin.hatchMode = hatchMode;
+    bin.hatchSpacing = Math.min(MAX_SPACING_PX, Math.max(MIN_SPACING_PX, Number(spacing)));
+    bin.circleSpacing = Math.min(MAX_SPACING_PX, Number(circleSpacing));
+    bin.hatchColor = sanitizeSvgColor(color, null);
+  });
+  return profile;
+}
+
 // Hatching of the drop shadows, by the surface they fall on. Only used by the
 // shadow style "hatch".
 const SHADOW_SPACINGS = { floor: 4.5, cube: 4 };
@@ -99,6 +179,7 @@ export function hatchingSettings(row, look) {
       width: strokeWidth,
       jitter: Math.max(0.25, look.hatchJitter),
       bend: Math.abs(look.hatchBend) < 0.01 ? (look.hatchBend < 0 ? -0.03 : 0.03) : look.hatchBend,
+      wholePixels: look.hatchWholePixels,
     },
     circles: row.circleSpacing > 0
       ? { spacing: spacingInPixels(row.circleSpacing), radius: look.circleRadius, jitter: look.circleJitter }

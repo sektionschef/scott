@@ -7,7 +7,7 @@
 
 import { Area } from "./area.js";
 import { Artwork } from "./artwork.js";
-import { assignToneLevels, TONE_LEVELS } from "./hatchingRules.js";
+import { assignToneLevels, MIN_TONE_STEP, TONE_LEVELS } from "./hatchingRules.js";
 
 const LEVEL_COLORS = ["#fdeebb", "#f6bd60", "#e07a3f", "#a83a4b", "#4b1f5e"];
 const SHADOW_COLOR = "#2f7fb5";
@@ -16,8 +16,6 @@ const GROUP_NAMES = [...TONE_LEVELS.map(({ name }, index) => `${index + 1} ${nam
 const FRAME_MARGIN_PX = 40;
 // The tone of smaller pieces depends on where single strokes happen to lie.
 const MIN_MEASURED_PX = 300;
-// Medians of neighbouring steps should differ by at least this much darkness.
-const MIN_STEP = 0.03;
 
 const stage = document.getElementById("stage");
 const details = document.getElementById("details");
@@ -205,7 +203,7 @@ function runChecks(rows, measured) {
     const previous = present[index];
     const step = group.center - previous.center;
     checks.push({
-      ok: step >= MIN_STEP,
+      ok: step >= MIN_TONE_STEP,
       text: `"${group.name}" is ${Math.round(step * 100)} points darker than "${previous.name}".`,
     });
   });

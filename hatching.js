@@ -19,7 +19,7 @@ const CIRCLE_BASE_PX = 4;
 // - edgeInset: gap between a line and the outline in pixels
 // - trimRatio: limit of that gap, relative to the length of the line
 // - minVisible: shortest line that is drawn
-// - stroke: width, jitter, bend and color for Stroke
+// - stroke: width, jitter, bend, color and wholePixels for Stroke
 // - circles: null, or spacing (pixels), radius and jitter of small circles
 //
 // With `exact`, all lines stay inside the outline and outside the holes. Without
@@ -77,7 +77,10 @@ export class Hatching {
 
   // One stroke along every edge of the outline that is long enough to be seen.
   buildEdgesSvg() {
-    return this.rings.flatMap((ring) => ring.map((start, index) => [start, ring[(index + 1) % ring.length]]))
+    // Stroke moves the points it gets. Copies keep the outline of the area in place;
+    // otherwise it would shift a little more with every redraw.
+    const rings = this.rings.map((ring) => ring.map((point) => ({ ...point })));
+    return rings.flatMap((ring) => ring.map((start, index) => [start, ring[(index + 1) % ring.length]]))
       .filter(([start, end]) => Math.hypot(end.x - start.x, end.y - start.y) >= MIN_EDGE_PX)
       .map(([start, end]) => this.buildStrokeSvg(start, end))
       .join("");
