@@ -1,302 +1,224 @@
-(function () {
-  var svg = document.getElementById("paperDebugSvg");
-  var panel = document.getElementById("paperControls");
-  var randomizeBtn = document.getElementById("randomizeSeed");
-  var downloadBtn = document.getElementById("downloadSvg");
-  var savePresetUrlBtn = document.getElementById("savePresetUrl");
-  var copyPresetBtn = document.getElementById("copyPreset");
-  var downloadPresetBtn = document.getElementById("downloadPreset");
-  var loadPresetBtn = document.getElementById("loadPreset");
-  var loadPresetInput = document.getElementById("loadPresetInput");
-  var presetStatus = document.getElementById("presetStatus");
-  var seedInput = document.getElementById("seed");
-  var seedValue = document.getElementById("seedValue");
-  var PRESET_URL_PARAM = "preset";
-  var PRESET_STORAGE_KEY = "paperBackgroundDebugPreset.v1";
+// The paper lab: tune the background and look at its layers one by one. It draws
+// with Artwork and Background, the classes of the collector view, and passes its
+// settings on in the URL parameter `preset`, so nothing here can look different there.
 
-  var controls = [
-    { id: "width", valueId: "widthValue", type: "number" },
-    { id: "height", valueId: "heightValue", type: "number" },
-    { id: "paperColor", type: "color" },
-    { id: "grainColor", type: "color" },
-    { id: "grainOpacity", valueId: "grainOpacityValue", type: "range", digits: 2 },
-    { id: "grainFrequencyX", valueId: "grainFrequencyXValue", type: "range", digits: 2 },
-    { id: "grainFrequencyY", valueId: "grainFrequencyYValue", type: "range", digits: 2 },
-    { id: "grainOctaves", valueId: "grainOctavesValue", type: "range", digits: 0 },
-    { id: "embossStrength", valueId: "embossStrengthValue", type: "range", digits: 2 },
-    { id: "embossAzimuth", valueId: "embossAzimuthValue", type: "range", digits: 0 },
-    { id: "embossElevation", valueId: "embossElevationValue", type: "range", digits: 0 },
-    { id: "includeFibers", type: "checkbox" },
-    { id: "fiberCount", valueId: "fiberCountValue", type: "range", digits: 0 },
-    { id: "fiberLengthMin", valueId: "fiberLengthMinValue", type: "range", digits: 1 },
-    { id: "fiberLengthMax", valueId: "fiberLengthMaxValue", type: "range", digits: 1 },
-    { id: "fiberStrokeWidth", valueId: "fiberStrokeWidthValue", type: "range", digits: 2 },
-    { id: "fiberOpacity", valueId: "fiberOpacityValue", type: "range", digits: 2 },
-    { id: "fiberColor", type: "color" },
-    { id: "dirtCount", valueId: "dirtCountValue", type: "range", digits: 0 },
-    { id: "dirtMinRadius", valueId: "dirtMinRadiusValue", type: "range", digits: 1 },
-    { id: "dirtMaxRadius", valueId: "dirtMaxRadiusValue", type: "range", digits: 1 },
-    { id: "dirtOpacity", valueId: "dirtOpacityValue", type: "range", digits: 2 },
-    { id: "dirtBlur", valueId: "dirtBlurValue", type: "range", digits: 2 },
-    { id: "dirtColor", type: "color" }
-  ];
+import { Artwork } from "./artwork.js";
+import { Background, decodePaperPreset, encodePaperPreset, PAPER_CONTROLS, STANDARD_PAPER } from "./background.js";
 
-  var texture = new window.PaperBackgroundTexture(svg, {
-    width: 1200,
-    height: 900,
-    seed: Number(seedInput.value)
-  });
+const WIDTH = 1600;
+const HEIGHT = 900;
+// Grain is too fine to be seen on a scaled image, so its layers show a detail.
+const DETAIL = { width: 400, height: 225 };
+const EMPTY_DRAWING = { width: WIDTH, height: HEIGHT, faces: [], shadows: [] };
+const SAMPLE_HASH = "0x680f6a3126a1e6994f73c2d5849aeaf8d5d2a56eeebc3203571a52106258e3e5";
 
-  function readValue(ctrl) {
-    var input = document.getElementById(ctrl.id);
-    if (!input) {
-      return null;
-    }
+// Starting points; what a preset does not name is taken from the standard.
+const PRESETS = {
+  Standard: {},
+  Plain: { grainAmount: 0.03, toothAmount: 0.1 },
+  Textured: { grainAmount: 0.14, grainSize: 1.7, toothAmount: 0.6, cloudAmount: 0.015 },
+  "Warm ivory": { paperColor: "#f5efe0", tintColor: "#6b5232", grainAmount: 0.12, grainSize: 1.5, toothAmount: 0.35 },
+};
 
-    if (ctrl.type === "checkbox") {
-      return input.checked;
-    }
+const byId = (id) => document.getElementById(id);
+const searchParams = new URLSearchParams(window.location.search);
+const hash = searchParams.get("hash") || SAMPLE_HASH;
+let options = new Background(decodePaperPreset(searchParams) || {}).options;
+let layersShown = false;
+let cubesShown = false;
+// The collector view in a frame; it is loaded when cubes are first shown.
+let cubesFrame = null;
+let cubesReady = false;
+let renderQueued = false;
+let measureTimer = 0;
+let measureCount = 0;
 
-    if (ctrl.type === "number" || ctrl.type === "range") {
-      return Number(input.value);
-    }
+function setStatus(text) {
+  byId("labStatus").textContent = text;
+}
 
-    return input.value;
+function requestRender() {
+  if (renderQueued) {
+    return;
   }
-
-  function updateLabel(ctrl, value) {
-    if (!ctrl.valueId) {
-      return;
-    }
-    var node = document.getElementById(ctrl.valueId);
-    if (!node) {
-      return;
-    }
-
-    if (typeof value === "number") {
-      node.textContent = value.toFixed(ctrl.digits || 0);
-    } else {
-      node.textContent = String(value);
-    }
-  }
-
-  function collectOptions() {
-    var next = {
-      seed: Number(seedInput.value)
-    };
-
-    for (var i = 0; i < controls.length; i++) {
-      var ctrl = controls[i];
-      var value = readValue(ctrl);
-      next[ctrl.id] = value;
-      updateLabel(ctrl, value);
-    }
-
-    seedValue.textContent = String(next.seed);
-    return next;
-  }
-
-  function setStatus(message) {
-    if (!presetStatus) {
-      return;
-    }
-    presetStatus.textContent = message;
-  }
-
-  function encodePreset(preset) {
-    return btoa(unescape(encodeURIComponent(JSON.stringify(preset))));
-  }
-
-  function decodePreset(encoded) {
-    return JSON.parse(decodeURIComponent(escape(atob(encoded))));
-  }
-
-  function updateUrlPreset(preset, replace) {
-    var url = new URL(window.location.href);
-    url.searchParams.set(PRESET_URL_PARAM, encodePreset(preset));
-    if (replace) {
-      window.history.replaceState({}, "", url.toString());
-    } else {
-      window.history.pushState({}, "", url.toString());
-    }
-    return url.toString();
-  }
-
-  function savePresetToStorage(preset) {
-    try {
-      localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(preset));
-    } catch (error) {
-      setStatus("Local save failed (storage unavailable).");
-    }
-  }
-
-  function applyPresetToInputs(preset) {
-    for (var i = 0; i < controls.length; i++) {
-      var ctrl = controls[i];
-      if (!Object.prototype.hasOwnProperty.call(preset, ctrl.id)) {
-        continue;
-      }
-      var input = document.getElementById(ctrl.id);
-      if (!input) {
-        continue;
-      }
-
-      var value = preset[ctrl.id];
-      if (ctrl.type === "checkbox") {
-        input.checked = Boolean(value);
-      } else {
-        input.value = String(value);
-      }
-      updateLabel(ctrl, readValue(ctrl));
-    }
-
-    if (Object.prototype.hasOwnProperty.call(preset, "seed")) {
-      seedInput.value = String(preset.seed);
-      seedValue.textContent = String(Number(preset.seed));
-    }
-  }
-
-  function currentPreset() {
-    return collectOptions();
-  }
-
-  function loadPresetFromUrl() {
-    var params = new URLSearchParams(window.location.search);
-    var encoded = params.get(PRESET_URL_PARAM);
-    if (!encoded) {
-      return null;
-    }
-    try {
-      return decodePreset(encoded);
-    } catch (error) {
-      setStatus("URL preset invalid, using last local/default settings.");
-      return null;
-    }
-  }
-
-  function loadPresetFromStorage() {
-    try {
-      var raw = localStorage.getItem(PRESET_STORAGE_KEY);
-      if (!raw) {
-        return null;
-      }
-      return JSON.parse(raw);
-    } catch (error) {
-      return null;
-    }
-  }
-
-  function render() {
-    var preset = collectOptions();
-    texture.setOptions(preset);
-    texture.render();
-    savePresetToStorage(preset);
-    updateUrlPreset(preset, true);
-  }
-
-  function randomSeed() {
-    var seed = Math.floor(Math.random() * 1000000000);
-    seedInput.value = String(seed);
+  renderQueued = true;
+  window.requestAnimationFrame(() => {
+    renderQueued = false;
     render();
+  });
+}
+
+function render() {
+  if (layersShown) {
+    renderLayers();
+  } else {
+    byId("finishedView").innerHTML = cubesShown && cubesReady
+      ? cubesFrame.contentWindow.redrawCamogliOnPaper(options)
+      : new Artwork({ paper: options }).toSvg(EMPTY_DRAWING);
   }
+  // Browsers stop the animation of hidden frames, so the falling cubes are shown.
+  const waitingForCubes = Boolean(cubesFrame) && !cubesReady;
+  byId("cubesView").hidden = !waitingForCubes;
+  byId("finishedView").hidden = layersShown || waitingForCubes;
+  byId("layersView").hidden = !layersShown;
+  byId("exaggerationRow").hidden = !layersShown;
+  byId("exaggerationValue").textContent = `x ${byId("exaggeration").value}`;
+  byId("showFinished").setAttribute("aria-pressed", String(!layersShown));
+  byId("showLayers").setAttribute("aria-pressed", String(layersShown));
+  byId("toggleCubes").setAttribute("aria-pressed", String(cubesShown));
+  updateLinks();
+  window.clearTimeout(measureTimer);
+  measureTimer = window.setTimeout(measurePaper, 200);
+}
 
-  panel.addEventListener("input", render);
-  panel.addEventListener("change", render);
+// The background as a file of its own, without frame. Each one is shown as an
+// image, because filters with the same id in one page would replace each other.
+function buildBackgroundSvg(paperOptions, view = { width: WIDTH, height: HEIGHT }, sheetColor = null) {
+  const background = new Background(paperOptions);
+  const { defs, paper, texture } = background.toSvgParts(WIDTH, HEIGHT);
+  const sheet = sheetColor ? `<rect width="${WIDTH}" height="${HEIGHT}" fill="${sheetColor}" />` : paper;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${view.width} ${view.height}" width="${view.width}" height="${view.height}"><defs>${defs}</defs>${sheet}${texture}</svg>`;
+}
 
-  randomizeBtn.addEventListener("click", randomSeed);
+function toImageUrl(svg) {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
 
-  savePresetUrlBtn.addEventListener("click", function () {
-    var url = updateUrlPreset(currentPreset(), false);
-    setStatus("Preset saved in URL.");
+function renderLayers() {
+  const factor = Number(byId("exaggeration").value);
+  const off = { grainAmount: 0, toothAmount: 0, cloudAmount: 0 };
+  const layers = [
+    ["Paper colour", buildBackgroundSvg({ ...options, ...off })],
+    [`Clouds, x ${factor}`, buildBackgroundSvg({ ...options, ...off, cloudAmount: options.cloudAmount * factor })],
+    [`Grain, x ${factor}, detail`, buildBackgroundSvg({ ...options, ...off, grainAmount: options.grainAmount * factor }, DETAIL)],
+    [`Paper showing through strokes, x ${factor}, detail on black`, buildBackgroundSvg({ ...options, ...off, toothAmount: options.toothAmount * factor }, DETAIL, "#151515")],
+  ];
+  byId("layersView").innerHTML = layers
+    .map(([caption, svg]) => `<figure><img alt="" src="${toImageUrl(svg)}" /><figcaption>${caption}</figcaption></figure>`)
+    .join("");
+}
 
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard
-        .writeText(url)
-        .then(function () {
-          setStatus("Preset URL copied to clipboard.");
-        })
-        .catch(function () {
-          setStatus("Preset URL saved. Copy it from address bar.");
-        });
-    }
-  });
-
-  copyPresetBtn.addEventListener("click", function () {
-    var presetJson = JSON.stringify(currentPreset(), null, 2);
-
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard
-        .writeText(presetJson)
-        .then(function () {
-          setStatus("Preset JSON copied.");
-        })
-        .catch(function () {
-          setStatus("Copy failed. Use Download Preset instead.");
-        });
-    } else {
-      setStatus("Clipboard not available. Use Download Preset.");
-    }
-  });
-
-  downloadPresetBtn.addEventListener("click", function () {
-    var presetJson = JSON.stringify(currentPreset(), null, 2);
-    var blob = new Blob([presetJson], { type: "application/json;charset=utf-8" });
-    var url = URL.createObjectURL(blob);
-    var link = document.createElement("a");
-    link.href = url;
-    link.download = "paper-background-preset.json";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    setStatus("Preset JSON downloaded.");
-  });
-
-  loadPresetBtn.addEventListener("click", function () {
-    loadPresetInput.click();
-  });
-
-  loadPresetInput.addEventListener("change", function (event) {
-    var file = event.target.files && event.target.files[0];
-    if (!file) {
-      return;
-    }
-
-    var reader = new FileReader();
-    reader.onload = function () {
-      try {
-        var preset = JSON.parse(String(reader.result));
-        applyPresetToInputs(preset);
-        render();
-        setStatus("Preset loaded from JSON file.");
-      } catch (error) {
-        setStatus("Invalid preset file.");
-      }
-    };
-    reader.readAsText(file);
-    loadPresetInput.value = "";
-  });
-
-  downloadBtn.addEventListener("click", function () {
-    var clone = svg.cloneNode(true);
-    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-    var data = '<?xml version="1.0" standalone="no"?>\n' + clone.outerHTML;
-    var blob = new Blob([data], { type: "image/svg+xml;charset=utf-8" });
-    var url = URL.createObjectURL(blob);
-    var link = document.createElement("a");
-    link.href = url;
-    link.download = "paper-background-debug.svg";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  });
-
-  var initialPreset = loadPresetFromUrl() || loadPresetFromStorage();
-  if (initialPreset) {
-    applyPresetToInputs(initialPreset);
-    setStatus("Loaded saved preset.");
+// Average colour of the drawn paper and the standard deviation of its brightness.
+async function measurePaper() {
+  measureCount += 1;
+  const count = measureCount;
+  const image = new Image();
+  image.src = toImageUrl(buildBackgroundSvg(options));
+  await image.decode();
+  if (count !== measureCount) {
+    return;
   }
+  const canvas = document.createElement("canvas");
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  context.drawImage(image, 0, 0);
+  const { data } = context.getImageData(0, 0, WIDTH, HEIGHT);
+  const sums = [0, 0, 0];
+  let brightnessSum = 0;
+  let squareSum = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const brightness = (data[i] + data[i + 1] + data[i + 2]) / 3;
+    sums[0] += data[i];
+    sums[1] += data[i + 1];
+    sums[2] += data[i + 2];
+    brightnessSum += brightness;
+    squareSum += brightness * brightness;
+  }
+  const pixels = data.length / 4;
+  const mean = brightnessSum / pixels;
+  byId("colorSet").textContent = options.paperColor;
+  byId("colorDrawn").textContent = `#${sums.map((sum) => Math.round(sum / pixels).toString(16).padStart(2, "0")).join("")}`;
+  byId("noiseDrawn").textContent = Math.sqrt(Math.max(0, squareSum / pixels - mean * mean)).toFixed(1);
+}
 
-  render();
-})();
+function updateLinks() {
+  const query = new URLSearchParams({ hash, preset: encodePaperPreset(options) });
+  byId("collectorLink").href = `./index.html?${query}`;
+  byId("studioLink").href = `./camogli-3d.html?${query}`;
+  window.history.replaceState({}, "", `?${query}`);
+}
+
+function setOptions(nextOptions) {
+  options = new Background(nextOptions).options;
+  for (const control of PAPER_CONTROLS) {
+    byId(control.key).value = String(options[control.key]);
+    updateValueLabel(control);
+  }
+  requestRender();
+}
+
+function updateValueLabel({ key, type, digits }) {
+  byId(`${key}Value`).textContent = type === "color" ? options[key] : options[key].toFixed(digits);
+}
+
+function buildControls() {
+  for (const control of PAPER_CONTROLS) {
+    const { key, label, type = "range", min, max, step } = control;
+    const row = document.createElement("div");
+    const limits = type === "range" ? `min="${min}" max="${max}" step="${step}"` : "";
+    row.innerHTML = `<div class="row"><label for="${key}">${label}</label><span id="${key}Value" class="value"></span></div><input id="${key}" type="${type}" ${limits} />`;
+    byId("parameters").appendChild(row);
+    byId(key).addEventListener("input", (event) => {
+      options[key] = type === "color" ? event.target.value : Number(event.target.value);
+      updateValueLabel(control);
+      requestRender();
+    });
+  }
+  for (const [name, preset] of Object.entries(PRESETS)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = name;
+    button.addEventListener("click", () => setOptions({ ...STANDARD_PAPER, ...preset }));
+    byId("presets").appendChild(button);
+  }
+}
+
+// The cubes come from the collector view itself, which needs some seconds until
+// they have settled. After that only the paper changes.
+function loadCubes() {
+  setStatus("The cubes are falling, this takes about 10 seconds.");
+  cubesFrame = document.createElement("iframe");
+  cubesFrame.id = "cubesFrame";
+  cubesFrame.src = `./index.html?hash=${encodeURIComponent(hash)}`;
+  byId("cubesView").appendChild(cubesFrame);
+  const timer = window.setInterval(() => {
+    if (cubesFrame.contentWindow?.lastCamogliDrawing) {
+      window.clearInterval(timer);
+      cubesReady = true;
+      setStatus("");
+      requestRender();
+    }
+  }, 250);
+}
+
+byId("showFinished").addEventListener("click", () => {
+  layersShown = false;
+  requestRender();
+});
+byId("showLayers").addEventListener("click", () => {
+  layersShown = true;
+  requestRender();
+});
+byId("toggleCubes").addEventListener("click", () => {
+  cubesShown = !cubesShown;
+  layersShown = false;
+  if (cubesShown && !cubesFrame) {
+    loadCubes();
+  }
+  requestRender();
+});
+byId("exaggeration").addEventListener("input", requestRender);
+byId("copyValues").addEventListener("click", async () => {
+  const lines = Object.entries(options).map(([key, value]) => `  ${key}: ${JSON.stringify(value)},`);
+  const text = `{\n${lines.join("\n")}\n}`;
+  try {
+    await navigator.clipboard.writeText(text);
+    setStatus("Values copied.");
+  } catch (_error) {
+    setStatus(`The browser blocked the clipboard. Copy the values here: ${text}`);
+  }
+});
+
+buildControls();
+setOptions(options);

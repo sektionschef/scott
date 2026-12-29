@@ -15,7 +15,7 @@
 
 ## Important Reality Checks
 
-- `camogli-3d.html` loads `gaussian.js`, `utilsSVG.js`, `paperBackgroundTexture.js` and `polygon-clipping.umd.min.js` as classic scripts; `camogli-3d.js`, `artwork.js`, `hatching.js` and `stroke.js` rely on their globals.
+- `camogli-3d.html` loads `gaussian.js`, `utilsSVG.js` and `polygon-clipping.umd.min.js` as classic scripts; `camogli-3d.js`, `artwork.js`, `hatching.js` and `stroke.js` rely on their globals.
 - Release output must stay deterministic per hash: no wall-clock time, `setTimeout` timing or localStorage may influence it.
 
 ## Safe Editing Rules
