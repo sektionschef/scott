@@ -12,14 +12,6 @@ const DETAIL = { width: 400, height: 225 };
 const EMPTY_DRAWING = { width: WIDTH, height: HEIGHT, faces: [], shadows: [] };
 const SAMPLE_HASH = "0x680f6a3126a1e6994f73c2d5849aeaf8d5d2a56eeebc3203571a52106258e3e5";
 
-// Starting points; what a preset does not name is taken from the standard.
-const PRESETS = {
-  Standard: {},
-  Plain: { grainAmount: 0.03, toothAmount: 0.1 },
-  Textured: { grainAmount: 0.14, grainSize: 1.7, toothAmount: 0.6, cloudAmount: 0.015 },
-  "Warm ivory": { paperColor: "#f5efe0", tintColor: "#6b5232", grainAmount: 0.12, grainSize: 1.5, toothAmount: 0.35 },
-};
-
 const byId = (id) => document.getElementById(id);
 const searchParams = new URLSearchParams(window.location.search);
 const hash = searchParams.get("hash") || SAMPLE_HASH;
@@ -165,13 +157,6 @@ function buildControls() {
       requestRender();
     });
   }
-  for (const [name, preset] of Object.entries(PRESETS)) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = name;
-    button.addEventListener("click", () => setOptions({ ...STANDARD_PAPER, ...preset }));
-    byId("presets").appendChild(button);
-  }
 }
 
 // The cubes come from the collector view itself, which needs some seconds until
@@ -209,6 +194,7 @@ byId("toggleCubes").addEventListener("click", () => {
   requestRender();
 });
 byId("exaggeration").addEventListener("input", requestRender);
+byId("resetValues").addEventListener("click", () => setOptions(STANDARD_PAPER));
 byId("copyValues").addEventListener("click", async () => {
   const lines = Object.entries(options).map(([key, value]) => `  ${key}: ${JSON.stringify(value)},`);
   const text = `{\n${lines.join("\n")}\n}`;

@@ -10,13 +10,13 @@ import { sanitizeHexColor } from "./drawingUtils.js";
 export const STANDARD_PAPER = {
   paperColor: "#f2f0e9",
   tintColor: "#4a4238",
-  grainAmount: 0.1,
-  grainSize: 1.3,
-  grainSeed: 398,
-  toothAmount: 0.3,
-  cloudAmount: 0,
-  cloudSize: 400,
-  cloudSeed: 253,
+  grainAmount: 0.13,
+  grainSize: 2.5,
+  grainSeed: 1079,
+  toothAmount: 0.21,
+  cloudAmount: 0.035,
+  cloudSize: 65,
+  cloudSeed: 688,
 };
 
 // Everything that can be tuned, for the controls of the studio and the paper lab.
