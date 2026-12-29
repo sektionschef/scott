@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Stroke Studio</title>
+    <style>
+      :root {
+        --panel: #f8f5ee;
+        --ink: #2f2924;
+        --muted: #6f655a;
+        --line: #c8bba5;
+        --accent: #7d5f3e;
+        --alert: #a8321f;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font: 14px/1.4 "IBM Plex Sans", "Segoe UI", sans-serif;
+        color: var(--ink);
+        background: #e7e3d8;
+      }
+
+      .layout {
+        display: grid;
+        grid-template-columns: 340px minmax(0, 1fr);
+        gap: 16px;
+        padding: 16px;
+        align-items: start;
+      }
+
+      .panel {
+        min-width: 0;
+        padding: 12px 14px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--panel);
+      }
+
+      #controls {
+        position: sticky;
+        top: 16px;
+        max-height: calc(100vh - 32px);
+        overflow: auto;
+      }
+
+      .views {
+        display: grid;
+        gap: 16px;
+        min-width: 0;
+      }
+
+      h1 {
+        margin: 0 0 4px;
+        font-size: 20px;
+      }
+
+      h2 {
+        margin: 0;
+        font-size: 15px;
+      }
+
+      fieldset {
+        margin: 12px 0 0;
+        padding: 10px 0 0;
+        border: 0;
+        border-top: 1px dashed var(--line);
+      }
+
+      legend {
+        float: left;
+        width: 100%;
+        margin-bottom: 4px;
+        padding: 0;
+        font-weight: 600;
+      }
+
+      legend + * {
+        clear: both;
+      }
+
+      p {
+        margin: 4px 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+
+      .control {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 68px;
+        gap: 2px 8px;
+        align-items: center;
+        margin: 8px 0;
+        font-size: 13px;
+      }
+
+      .control input[type="range"] {
+        grid-column: 1 / -1;
+        width: 100%;
+        margin: 0;
+        accent-color: var(--accent);
+      }
+
+      .check {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        font-size: 13px;
+      }
+
+      input[type="number"],
+      input[type="text"],
+      select {
+        min-width: 0;
+        width: 100%;
+        padding: 3px 4px;
+        font: inherit;
+        font-size: 13px;
+        color: inherit;
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        background: #fff;
+      }
+
+      button {
+        padding: 6px 11px;
+        font: inherit;
+        font-size: 13px;
+        color: inherit;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: #fff;
+        cursor: pointer;
+      }
+
+      button[aria-pressed="true"],
+      button.primary {
+        color: #fff;
+        background: var(--accent);
+        border-color: var(--accent);
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+
+      .row + .row,
+      .row + p {
+        margin-top: 8px;
+      }
+
+      .spread {
+        justify-content: space-between;
+        margin-bottom: 8px;
+      }
+
+      .view-option {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        font-size: 13px;
+      }
+
+      .view-option input[type="range"] {
+        width: 110px;
+        accent-color: var(--accent);
+      }
+
+      a {
+        color: var(--accent);
+        font-weight: 600;
+      }
+
+      #status {
+        min-height: 1.4em;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        user-select: text;
+      }
+
+      #strokeView {
+        display: block;
+        width: 100%;
+        height: 300px;
+        border: 1px solid var(--line);
+      }
+
+      .scroll {
+        overflow-x: auto;
+      }
+
+      #levels {
+        display: grid;
+        grid-template-columns: repeat(6, 175px);
+      }
+
+      #levelsCanvas {
+        display: block;
+        width: 1050px;
+        height: 160px;
+      }
+
+      .level {
+        padding: 6px 12px 0 0;
+        font-size: 13px;
+      }
+
+      .level label {
+        display: grid;
+        grid-template-columns: 58px minmax(0, 1fr);
+        align-items: center;
+        margin-top: 4px;
+        color: var(--muted);
+      }
+
+      .level output {
+        display: block;
+      }
+
+      .level output.alert {
+        color: var(--alert);
+        font-weight: 600;
+      }
+
+      #hashInput {
+        flex: 1 1 200px;
+        font: 12px/1.4 monospace;
+      }
+
+      #pileView {
+        height: 62vh;
+        overflow: auto;
+        border: 1px solid var(--line);
+        background: #121212;
+      }
+
+      #pileView img {
+        display: block;
+        height: auto;
+        cursor: zoom-in;
+      }
+
+      @media (max-width: 900px) {
+        .layout {
+          grid-template-columns: minmax(0, 1fr);
+        }
+
+        #controls {
+          position: static;
+          max-height: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="layout">
+      <form id="controls" class="panel" autocomplete="off">
+        <h1>Stroke Studio</h1>
+        <p>Drawn with the classes of the collector view.</p>
+        <div class="row">
+          <button id="compare" type="button" aria-pressed="false" title="Your values are kept.">Show the standard</button>
+          <button id="reset" type="button">Back to the standard</button>
+        </div>
+
+        <fieldset id="strokeControls">
+          <legend>Stroke</legend>
+        </fieldset>
+        <fieldset id="linesControls">
+          <legend>Hatching lines</legend>
+        </fieldset>
+        <fieldset id="circlesControls">
+          <legend>Small circles</legend>
+          <p>For levels with a circle spacing above 0.</p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Use the values</legend>
+          <div class="row">
+            <button id="copyValues" class="primary" type="button">Copy values</button>
+            <button id="copyLink" type="button">Copy link to this page</button>
+          </div>
+          <p><a id="collectorLink" target="_blank">Open in the collector view</a><br />
+            <a id="brightnessLink" target="_blank">Measure the tones of this pile</a></p>
+          <p id="status" role="status"></p>
+        </fieldset>
+      </form>
+
+      <div class="views">
+        <section class="panel">
+          <div class="row spread">
+            <h2>Stroke, <span id="strokeZoom"></span> times enlarged</h2>
+            <div class="row">
+              <label class="view-option">Length <input id="viewLength" type="range" min="20" max="400" step="5" value="80" /><span id="viewLengthValue"></span></label>
+              <label class="view-option">Direction <input id="viewAngle" type="range" min="0" max="175" step="5" value="10" /><span id="viewAngleValue"></span></label>
+              <label class="view-option"><input id="showStandard" type="checkbox" checked /> Standard in red</label>
+            </div>
+          </div>
+          <svg id="strokeView" role="img" aria-label="Three strokes, enlarged"></svg>
+          <p>Three strokes with the same values. The dashed line is what each one aims at. Length and direction only change this view.</p>
+        </section>
+
+        <section class="panel">
+          <h2>The five brightness levels, original size</h2>
+          <div class="scroll">
+            <canvas id="levelsCanvas" role="img" aria-label="One cube side for every level, and a drop shadow"></canvas>
+            <div id="levels"></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="row spread">
+            <h2>Pile</h2>
+            <div class="row" id="zoomButtons">
+              <button type="button" data-zoom="fit" aria-pressed="true">Whole picture</button>
+              <button type="button" data-zoom="1" aria-pressed="false">Original size</button>
+              <button type="button" data-zoom="2.5" aria-pressed="false">Close up</button>
+            </div>
+          </div>
+          <div class="row spread">
+            <input id="hashInput" type="text" aria-label="Hash" spellcheck="false" />
+            <button id="drawHash" type="button">Draw this hash</button>
+            <button id="randomHash" type="button">Random pile</button>
+          </div>
+          <div id="pileView"></div>
+          <p id="pileStatus" role="status"></p>
+        </section>
+      </div>
+    </div>
+
+    <script src="./gaussian.js?v=20260610-1"></script>
+    <script src="./utilsSVG.js?v=20261228-2"></script>
+    <script type="module" src="./debugStrokes.js"></script>
+  </body>
+</html>

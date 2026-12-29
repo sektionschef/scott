@@ -4,17 +4,22 @@
 // - width: half the thickness of the ribbon
 // - jitter: how far the ends stray from `start` and `end`
 // - bend: how much the ribbon bows; the side is random
+// - wholePixels: whether the corners of the ribbon keep whole pixels of distance from
+//   its ends. That is the standard look, but width and bend then change in jumps, and
+//   the thickness depends on the direction of the stroke. Without it, both follow
+//   their values exactly.
 //
 // The helpers for vectors and random numbers are globals from utilsSVG.js and
 // gaussian.js.
 export class Stroke {
-  constructor(start, end, { width, jitter, bend, color }) {
+  constructor(start, end, { width, jitter, bend, color, wholePixels = true }) {
     this.start = start;
     this.end = end;
     this.width = width;
     this.jitter = jitter;
     this.bend = bend;
     this.color = color;
+    this.wholePixels = wholePixels;
   }
 
   // Draws random numbers, so every call gives another stroke.
@@ -29,7 +34,11 @@ export class Stroke {
     for (let i = 0; i < 4; i += 1) {
       gaussianRand();
     }
-    const from = (point, direction, distance) => vectorAdd(point, vectorFromAngle(direction, distance));
+    // vectorFromAngle rounds to whole pixels.
+    const offset = this.wholePixels
+      ? vectorFromAngle
+      : (direction, distance) => ({ x: distance * Math.cos(direction), y: distance * Math.sin(direction) });
+    const from = (point, direction, distance) => vectorAdd(point, offset(direction, distance));
 
     // Corners of the ribbon: A and D at the start, B and C at the end.
     const A = from(start, angle - Math.PI * 0.70, this.width);

@@ -22,6 +22,7 @@ python3 -m http.server 3301
 - Framing debug page, several piles in every distance: `http://localhost:3301/debugFraming.html`
 - Brightness debug view: `http://localhost:3301/debugBrightness.html?hash=0x<64 hex characters>`
 - Paper lab: `http://localhost:3301/debugPaperBackground.html`
+- Stroke studio: `http://localhost:3301/debugStrokes.html`
 - Render time and reliability of many hashes: `http://localhost:3301/debugPerformance.html`
 
 Without a `hash`, the page picks a random one on every load.
@@ -78,6 +79,18 @@ The camera stands so close that the pile fills the picture (`Scene.frameCubes()`
 | `close` (standard) | 120 % | the pile runs out of the picture at the top and bottom |
 
 `debugFraming.html` shows the same piles in all distances and in the view before this framing, with the bounds of cubes and shadows and the margins to the frame. It measures them on the finished drawing. `?hashes=0x...,0x...` shows hashes of your choice.
+
+## Tuning the strokes
+
+Open `debugStrokes.html`. It draws with `Stroke` and `Artwork`, the classes of the collector view, and shows the values on three views at once:
+
+- Three single strokes, enlarged, next to the line they aim at. "Standard in red" lays the standard strokes over them.
+- One side of every tone level and a drop shadow in original size, with the measured darkness. A level that is too close to the one before is marked. Line type and spacings can be set for every level.
+- A real pile. It follows the sliders directly on fast computers, otherwise as soon as a slider rests. Click into it to look closer.
+
+The settings are in the address of the page: the entries of `STANDARD_HATCHING` under their names, and the tone levels as `levels`. The collector view, the studio and the brightness debug view read the same parameters. To make values the standard, move them from "Copy values" to `STANDARD_HATCHING` and `TONE_LEVELS` in `hatchingRules.js`.
+
+"Round to whole pixels" (`hatchWholePixels`) is part of the standard look. The corners of a stroke are rounded, so pen width and bend change in jumps, and strokes in some directions end in a point while others keep their width. Without it, both follow their values exactly.
 
 ## Tuning the paper
 
@@ -138,6 +151,7 @@ Every cube side gets one of five tone levels (`TONE_LEVELS` in `hatchingRules.js
 - `seed.js`: hash, PRNG, features.
 - `utilsSVG.js`, `gaussian.js`: math, random and SVG helpers loaded as globals.
 - `debugPaperBackground.html`, `debugPaperBackground.js`: the paper lab, see "Tuning the paper".
+- `debugStrokes.html`, `debugStrokes.js`: the stroke studio, see "Tuning the strokes".
 - `polygon-clipping.umd.min.js`: polygon union, intersection and difference for face and shadow clipping.
 - `vendor/three/`, `vendor/cannon-es/`: Three.js r164 and cannon-es, vendored.
 - `vendor/abx/abx.js`: the ABX runtime helper (MIT), copied from github.com/ArtBlocks/abx.
