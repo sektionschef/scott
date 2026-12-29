@@ -111,8 +111,6 @@ Open `debugStrokes.html` and choose a look. It draws with the classes of the col
 
 The settings are in the address of the page: the name of the look and its values, and for the classic hatching the entries of `STANDARD_HATCHING` and the tone levels as `levels`. The collector view, the studio and the brightness debug view read the same parameters. To make values the standard, move them from "Copy values" to `INK_LOOKS` in `inkRules.js`.
 
-"Round to whole pixels" (`hatchWholePixels`) is part of the classic hatching. The corners of a stroke are rounded, so pen width and bend change in jumps, and strokes in some directions end in a point while others keep their width. Without it, both follow their values exactly.
-
 ## Tuning the paper
 
 Open `debugPaperBackground.html`. It draws the background without cubes, with the code of the collector view.

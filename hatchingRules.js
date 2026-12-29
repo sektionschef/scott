@@ -10,7 +10,6 @@ export const STANDARD_HATCHING = {
   hatchJitter: 1.1,
   // The side of the bend is random, so only its size counts.
   hatchBend: 0.02,
-  hatchWholePixels: true,
   hatchSeed: 1,
   hatchEdgeInset: null,
   hatchTrimRatio: 0.16,
@@ -109,9 +108,6 @@ export function readHatchingParams(searchParams) {
     }
   }
   hatching.hatchSeed = sanitizeIntegerSeed(searchParams.get("hatchSeed") || Number.NaN, STANDARD_HATCHING.hatchSeed);
-  if (searchParams.has("hatchWholePixels")) {
-    hatching.hatchWholePixels = searchParams.get("hatchWholePixels") !== "0";
-  }
   return hatching;
 }
 
@@ -119,7 +115,7 @@ export function readHatchingParams(searchParams) {
 export function hatchingToParams(hatching) {
   return Object.entries(hatching)
     .filter(([key, value]) => key in STANDARD_HATCHING && value !== null)
-    .map(([key, value]) => [key, typeof value === "boolean" ? String(Number(value)) : String(value)]);
+    .map(([key, value]) => [key, String(value)]);
 }
 
 // The tone levels as the URL parameter `levels`: mode, line spacing, circle spacing
@@ -180,7 +176,6 @@ export function hatchingSettings(row, look) {
       width: strokeWidth,
       jitter: Math.max(0.25, look.hatchJitter),
       bend: Math.abs(look.hatchBend) < 0.01 ? (look.hatchBend < 0 ? -0.03 : 0.03) : look.hatchBend,
-      wholePixels: look.hatchWholePixels,
     },
     circles: row.circleSpacing > 0
       ? { spacing: spacingInPixels(row.circleSpacing), radius: look.circleRadius, jitter: look.circleJitter }
