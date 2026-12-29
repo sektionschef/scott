@@ -20,7 +20,7 @@ python3 -m http.server 3301
 - Studio: `http://localhost:3301/camogli-3d.html`
 - Release render inside the studio shell: `http://localhost:3301/camogli-3d.html?release=1&hash=0x<64 hex characters>`
 - Framing debug page, several piles in every distance: `http://localhost:3301/debugFraming.html`
-- Paper texture lab: `http://localhost:3301/debugPaperBackground.html`
+- Paper lab: `http://localhost:3301/debugPaperBackground.html`
 - Render time and reliability of many hashes: `http://localhost:3301/debugPerformance.html`
 
 Without a `hash`, the page picks a random one on every load.
@@ -76,6 +76,17 @@ Once the cubes have settled, the camera moves so close that the pile fills the p
 
 `debugFraming.html` shows the same piles in all distances and in the view before this framing, with the bounds of cubes and shadows and the margins to the frame. It measures them on the finished drawing. `?hashes=0x...,0x...` shows hashes of your choice.
 
+## Tuning the paper
+
+Open `debugPaperBackground.html`. It draws the background without cubes, with the code of the collector view.
+
+- "Separate layers" shows paper colour, clouds, grain and the specks of paper in the strokes one by one, exaggerated so that faint layers can be judged.
+- "Show cubes" loads the collector view once and then redraws it on the paper you tune. Add `&hash=0x...` to the address for another pile.
+- "Measured" compares the paper colour you set with the average colour that is drawn. They should be close; a large gap means that the noise darkens the paper.
+- The settings are in the address of the page. The links to the collector view and the studio pass them on as `preset`. To make them the standard, paste the values from "Copy values" into `STANDARD_PAPER` in `background.js`.
+
+The noise is the slowest part of painting the SVG. Layers with strength 0 are left out of the file.
+
 ## Drop shadows
 
 Drop shadows are computed from the geometry and the key light (`buildSceneShadows` in `dropShadows.js`); no rendered pixels are read. Move the key light in `scene.js` and the shadows follow.
@@ -97,7 +108,7 @@ The result is a list of plain areas: `{ target, polygon, holes }`, which `Scene.
 - `visibleSides.js`, `dropShadows.js`: which parts of the cube sides are visible and how bright they are, and where shadows fall.
 - `sceneGeometry.js`, `clipping.js`: shape and projection of the cubes, and polygon clipping, for the two files above.
 - `artwork.js`: the class `Artwork`, the only renderer. It puts paper, shadows, sides and frame in order and writes the SVG.
-- `background.js`: the class `Background`, the paper.
+- `background.js`: the class `Background`, the paper: its colour, grain and clouds, with the standard values and the limits of every parameter.
 - `area.js`: the class `Area`, a visible piece of a cube side or a drop shadow. Both are the same class with different data.
 - `hatching.js`: the class `Hatching`, which fills one polygon with strokes and small circles.
 - `stroke.js`: the class `Stroke`, one stroke as if drawn by hand.
@@ -109,7 +120,7 @@ The result is a list of plain areas: `{ target, polygon, holes }`, which `Scene.
 - `drawingUtils.js`: seeded randomness, colour checks and SVG point lists for the drawing modules.
 - `seed.js`: hash, PRNG, features.
 - `utilsSVG.js`, `gaussian.js`: math, random and SVG helpers loaded as globals.
-- `paperBackgroundTexture.js`: configurable paper background generator; `debugPaperBackground.html` + `debugPaperBackground.js` is its tuning lab.
+- `debugPaperBackground.html`, `debugPaperBackground.js`: the paper lab, see "Tuning the paper".
 - `polygon-clipping.umd.min.js`: polygon union, intersection and difference for face and shadow clipping.
 - `vendor/three/`, `vendor/cannon-es/`: Three.js r164 and cannon-es, vendored.
 - `vendor/abx/abx.js`: the ABX runtime helper (MIT), copied from github.com/ArtBlocks/abx.
@@ -121,7 +132,7 @@ The result is a list of plain areas: `{ target, polygon, holes }`, which `Scene.
 
 ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this repo as a directory build: `abx deploy-code --code-dir <dir> --backend arweave` (or `ipfs` with a dedicated gateway). The resolver serves `index.html` with `window.abxTokenData` injected, so the vendored Three.js r164 and cannon-es work as they are.
 
-- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `framing.js`, `portableMath.js`, `timings.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `paperBackgroundTexture.js`, `polygon-clipping.umd.min.js` and `vendor/`.
+- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `framing.js`, `portableMath.js`, `timings.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `polygon-clipping.umd.min.js` and `vendor/`.
 - Without a graphics card, as on the managed ABX renderer, the drawing is ready about 0.6 seconds after loading starts. The ABX capture waits for `abx.done()`, 10 seconds at most by default, so `render.captureDelay` can stay unset. A capture worker with a graphics card shows the live view, which takes up to 18 seconds; set `render.captureDelay` to `60000` for such a worker.
 - The page loads ES modules. If it is served in a sandbox without its own origin, the server must send `Access-Control-Allow-Origin`, otherwise nothing is drawn.
 - Set `render.aspectRatio` to `1.7778` (16:9) so stills are not letterboxed.

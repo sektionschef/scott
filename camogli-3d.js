@@ -7,7 +7,7 @@ import {
   EXPORT_FRAME_COLOR,
   SHADOW_STYLES,
 } from "./artwork.js";
-import { Background, STANDARD_PAPER } from "./background.js";
+import { Background, decodePaperPreset, encodePaperPreset, PAPER_CONTROLS, STANDARD_PAPER } from "./background.js";
 import {
   buildFaceBrightnessNormalization,
   createDefaultBrightnessProfile,
@@ -216,7 +216,7 @@ function renderLivePaperOverlay(frame = null) {
   }
   ensureLivePaperOverlayAttached();
   const nextFrame = frame || computeCanvasFrame();
-  const { defs, texture } = readLiveBackground().toSvgParts(nextFrame.width, nextFrame.height);
+  const { defs, texture } = new Background(DEFAULT_LOOK.paper).toSvgParts(nextFrame.width, nextFrame.height);
   livePaperOverlaySvg.style.display = texture ? "block" : "none";
   livePaperOverlaySvg.setAttribute("viewBox", `0 0 ${nextFrame.width} ${nextFrame.height}`);
   livePaperOverlaySvg.setAttribute("width", String(nextFrame.width));
@@ -281,7 +281,7 @@ function setWallOutlinesVisible(visible) {
 }
 
 function buildScene() {
-  scene.setPaperColor(readLiveBackground().color);
+  scene.setPaperColor(new Background(DEFAULT_LOOK.paper).color);
   window.clearTimeout(freezeTimeoutId);
   while (spawnTimeoutIds.length > 0) {
     window.clearTimeout(spawnTimeoutIds.pop());
@@ -487,7 +487,7 @@ function parseStudioGlobalsFromUrl(search) {
 // The standard look plus any URL overrides, as they are when the page loads.
 const DEFAULT_LOOK = {
   hatching: parseStudioGlobalsFromUrl(searchParams),
-  paper: { ...STANDARD_PAPER, ...decodePaperPresetFromSearch(searchParams) },
+  paper: { ...STANDARD_PAPER, ...decodePaperPreset(searchParams) },
   appearance: {
     frameColor: sanitizeHexColor(searchParams.get("frameColor"), EXPORT_FRAME_COLOR),
     backgroundColor: sanitizeHexColor(searchParams.get("bgColor"), EXPORT_BACKGROUND_COLOR),
@@ -582,26 +582,6 @@ function applyLabStudioFromSearch(studioState, search) {
     }
   } catch (_error) {
     // ignore malformed studio payload
-  }
-}
-
-function encodePaperPresetForUrl(paperOptions) {
-  try {
-    return btoa(unescape(encodeURIComponent(JSON.stringify(paperOptions))));
-  } catch (_error) {
-    return null;
-  }
-}
-
-function decodePaperPresetFromSearch(search) {
-  const encoded = search.get("preset");
-  if (!encoded) {
-    return null;
-  }
-  try {
-    return JSON.parse(decodeURIComponent(escape(atob(encoded))));
-  } catch (_error) {
-    return null;
   }
 }
 
@@ -1752,10 +1732,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
       };
       parts.push(`studio=${encodeURIComponent(JSON.stringify(payload))}`);
     }
-    const encodedPreset = encodePaperPresetForUrl(labState.paperOptions);
-    if (encodedPreset) {
-      parts.push(`preset=${encodeURIComponent(encodedPreset)}`);
-    }
+    parts.push(`preset=${encodeURIComponent(encodePaperPreset(labState.paperOptions))}`);
     if (gv.hatchEdgeInset !== null) parts.push(`hatchEdgeInset=${gv.hatchEdgeInset.toFixed(1)}`);
     const paramStr = "?" + parts.join("&");
     window.lastLabGlobals = { ...gv };
@@ -1864,43 +1841,11 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     return wrap;
   }
 
-  function createPaperSelect(labelText, key, options) {
-    const wrap = document.createElement("div");
-    wrap.style.marginBottom = "10px";
-    const lbl = document.createElement("label");
-    lbl.style.cssText = "display:block;font-size:12px;color:#d2dbe7;margin-bottom:4px;";
-    lbl.textContent = labelText;
-    const select = document.createElement("select");
-    select.style.cssText = "width:100%;background:#111822;color:#edf2f7;border:1px solid rgba(255,255,255,0.22);border-radius:6px;padding:6px;";
-    options.forEach((entry) => {
-      const option = document.createElement("option");
-      option.value = entry;
-      option.textContent = entry;
-      select.appendChild(option);
-    });
-    select.value = String(labState.paperOptions[key] || options[0]);
-    select.addEventListener("change", () => {
-      labState.paperOptions[key] = select.value;
-      redrawSketch();
-    });
-    wrap.appendChild(lbl);
-    wrap.appendChild(select);
-    return wrap;
+  for (const control of PAPER_CONTROLS) {
+    paperSection.appendChild(control.type === "color"
+      ? createPaperColor(control.label, control.key)
+      : createPaperSlider(control.label, control.key, control.min, control.max, control.step, control.digits));
   }
-
-  paperSection.appendChild(createPaperSlider("Seed A", "seedA", 1, 9999, 1, 0));
-  paperSection.appendChild(createPaperSlider("Seed B", "seedB", 1, 9999, 1, 0));
-  paperSection.appendChild(createPaperColor("Paper Color", "paperColor"));
-  paperSection.appendChild(createPaperSlider("Fine Grain Frequency", "grainFreq", 0.2, 2.2, 0.01, 2));
-  paperSection.appendChild(createPaperSlider("Fine Grain Opacity", "grainOpacity", 0, 0.8, 0.01, 2));
-  paperSection.appendChild(createPaperSlider("Stain Frequency", "stainFreq", 0.005, 0.12, 0.001, 3));
-  paperSection.appendChild(createPaperSlider("Stain Opacity", "stainOpacity", 0, 0.8, 0.01, 2));
-  paperSection.appendChild(createPaperSlider("Blob Stain Frequency", "stainBlobFreq", 0.001, 0.03, 0.001, 3));
-  paperSection.appendChild(createPaperSlider("Blob Stain Opacity", "stainBlobOpacity", 0, 0.9, 0.01, 2));
-  paperSection.appendChild(createPaperSlider("Blob Stain Blur", "stainBlobBlur", 0, 10, 0.1, 1));
-  paperSection.appendChild(createPaperSlider("Soft Blur", "softBlur", 0, 3, 0.05, 2));
-  paperSection.appendChild(createPaperSlider("Contrast Slope", "contrast", 0.35, 1.4, 0.01, 2));
-  paperSection.appendChild(createPaperSelect("Stain Mix Mode", "stainMixMode", ["multiply", "darken", "overlay", "soft-light", "hard-light", "screen"]));
 
   const appearanceSection = document.createElement("div");
   appearanceSection.style.cssText = "margin-top:16px;padding-top:10px;border-top:1px dashed rgba(255,255,255,0.2);";
@@ -1986,8 +1931,6 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     if (!labParsedScene) {
       return;
     }
-    labState.paperOptions.width = labParsedScene.width;
-    labState.paperOptions.height = labParsedScene.height;
     labState.studioState = buildLabStudioState(labParsedScene);
     const defaultPreset = presetStore.presets.find((preset) => preset.name === presetStore.defaultPresetName)
       || presetStore.presets.find((preset) => preset.name === BUILT_IN_PRESET_NAME)
@@ -2097,27 +2040,6 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   switchToView("sketch");
 
   return { toSvg: () => currentSketchSvg() };
-}
-
-const PAPER_BG_PRESET_STORAGE_KEY = "paperBackgroundDebugPreset.v1";
-
-// Paper of the live 3D view: the standard, or the preset saved in the paper lab.
-function readLiveBackground() {
-  return new Background(readPaperBackgroundPresetFromStorage() || {});
-}
-
-function readPaperBackgroundPresetFromStorage() {
-  if (RELEASE_MODE) {
-    return null;
-  }
-  try {
-    const raw = window.localStorage.getItem(PAPER_BG_PRESET_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : null;
-  } catch (_error) {
-    return null;
-  }
 }
 
 function captureDrawing() {
@@ -2459,6 +2381,9 @@ exportNoShadowSvgButton?.addEventListener("click", exportSceneToSvgNoShadows);
 if (shadowColorToggle) {
   shadowColorToggle.checked = DEFAULT_LOOK.shadowStyle === "color";
 }
+
+// For the paper lab: the finished collector view again, on another paper.
+window.redrawCamogliOnPaper = (paper) => new Artwork({ ...DEFAULT_LOOK, paper }).toSvg(window.lastCamogliDrawing);
 
 // Expose camera state for debugging/persistence
 window.getCameraState = () => getCurrentView();
