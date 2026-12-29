@@ -17,7 +17,9 @@ import { measure } from "./timings.js";
 import { findVisibleSides } from "./visibleSides.js";
 
 const CONTAINER_SIZE = 4.8;
-const WALL_HEIGHT = 11;
+// Overlapping start positions can push a cube up to about 12.6, so the walls have to
+// be clearly higher. The height influences some piles.
+const WALL_HEIGHT = 20;
 const WALL_THICKNESS = 0.8;
 // Share of its speed that a cube keeps per step: 1 - 0.34 and 1 - 0.48 to the
 // power of 1/60. They are written out because browsers may round Math.pow
