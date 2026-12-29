@@ -1,5 +1,5 @@
-// The ink looks: alternatives to the standard hatching, chosen with ?look=NAME. Each one
-// is a set of values for InkHatching. The levels of the sides are those of
+// The ink looks, chosen with ?look=NAME. Each one is a set of values for InkHatching. The
+// name "classic" stands for the earlier hatching (hatching.js), which has no ink values. The levels of the sides are those of
 // hatchingRules.js; here every level has its own strokes.
 
 import { clamp01, sanitizeSvgColor } from "./drawingUtils.js";
@@ -28,6 +28,10 @@ const LINE_VALUES = {
   levels: LINE_LEVELS,
   shadow: { width: 3, spacing: 3.2, cross: 0 },
 };
+
+export const CLASSIC_LOOK = "classic";
+// The look of the artwork when the URL names none.
+export const STANDARD_LOOK = "gradient";
 
 export const INK_LOOKS = {
   lines: { title: "Lines", values: LINE_VALUES },
@@ -91,10 +95,16 @@ function decodeRow(text) {
     : null;
 }
 
-// The ink values that the URL asks for, or null for the standard hatching. `look` names
+// The look that the URL names, or the standard one.
+export function readLookName(searchParams) {
+  const name = searchParams.get("look");
+  return name === CLASSIC_LOOK || Object.hasOwn(INK_LOOKS, name) ? name : STANDARD_LOOK;
+}
+
+// The ink values that the URL asks for, or null for the classic hatching. `look` names
 // the look, the other parameters change single values of it. Invalid ones are ignored.
 export function readInkParams(searchParams) {
-  const values = createInkValues(searchParams.get("look"));
+  const values = createInkValues(readLookName(searchParams));
   if (!values) {
     return null;
   }

@@ -24,7 +24,7 @@ export const EXPORT_BACKGROUND_COLOR = "#121212";
 // The style "color" fills them green on the floor and red on cubes, "hatch"
 // hatches them like sides, "strokes" draws them with the strokes of the ink looks.
 export const SHADOW_STYLES = ["dark", "color", "hatch", "strokes"];
-// The standard hatching has no ink values of its own for the style "strokes".
+// The classic hatching has no ink values of its own for the style "strokes".
 const DEFAULT_SHADOW_LOOK = "lines";
 const SHADOW_FILLS = {
   // Opaque enough to be darker than the darkest side, even on the lightest one.
@@ -39,7 +39,7 @@ const FLAT_OUTLINE = { color: "#151515", opacity: 0.36, width: 0.85 };
 // - brightnessProfile: hatch mode, spacing and colour per tone level
 // - paper: options of Background
 // - appearance: frame, background and noise
-// - ink: values of an ink look (see inkRules.js), null for the standard hatching
+// - ink: values of an ink look (see inkRules.js), null for the classic hatching
 // - shadowStyle: one of SHADOW_STYLES; without it, "strokes" for an ink look, else "dark"
 // - faceStyle: "hatched", or "flat" for plain sides with an outline
 // - sides: hatching of single shadows, by the ids of their areas

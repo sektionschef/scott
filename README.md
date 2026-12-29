@@ -60,7 +60,7 @@ The studio advances physics in real time, so the same hash can settle slightly d
 
 ## Standard look
 
-The default look is defined once and used by the studio and the release render: `STANDARD_HATCHING` in `hatchingRules.js`, `STANDARD_PAPER` in `background.js`, and `DEFAULT_LOOK` in `camogli-3d.js`, which adds frame, background and noise and applies the URL parameters. The hatching of each side follows from its tone level (see below), so it works for every hash.
+The default look is defined once and used by the studio and the release render: `STANDARD_LOOK` with its values in `INK_LOOKS` in `inkRules.js`, `STANDARD_PAPER` in `background.js`, and `DEFAULT_LOOK` in `camogli-3d.js`, which adds frame, background and noise and applies the URL parameters. The hatching of each side follows from its tone level (see below), so it works for every hash.
 
 The parameters from the studio's "Copy Studio + Paper Params" button override these defaults when they are added to the URL. The exception is the per-face list (`studio=`): its ids belong to one composition, and the renderer takes face hatching from the tone levels instead.
 
@@ -82,13 +82,14 @@ The camera stands so close that the pile fills the picture (`Scene.frameCubes()`
 
 ## Ink looks
 
-`?look=NAME` replaces the standard hatching with one of the alternatives in `INK_LOOKS` (`inkRules.js`). They work in the collector view, the studio and the debug pages. Without the parameter, the standard look is drawn.
+The hatching is one of the looks in `INK_LOOKS` (`inkRules.js`); `STANDARD_LOOK` names the one in use. `?look=NAME` draws another one in the collector view, the studio and the debug pages.
 
 | Name | Effect |
 |---|---|
 | `lines` | whole lines; the thickness of the strokes makes the tone |
-| `gradient` | the same, and every side gets darker towards one edge |
+| `gradient` (standard) | the same, and every side gets darker towards one edge |
 | `dashes` | short dashes with a gradient and almost no outlines |
+| `classic` | the earlier hatching of `hatching.js`, with flat dark shadows |
 
 - The strokes of a side run parallel to one of its edges, in perspective (`surfaces.js`). The visible sides of a cube always have three different directions.
 - Only the darkest level has a crossing layer (`cross`), and `dashes` has none at all.
@@ -96,21 +97,21 @@ The camera stands so close that the pile fills the picture (`Scene.frameCubes()`
 - Drop shadows are strokes, too. On the floor they lead away from the light, and they get thinner with the distance from their start. On a cube they cross the strokes of the side.
 - All strokes of one layer are a single SVG path, so strokes that touch do not get darker, while crossing layers do.
 
-`?shadowStyle=strokes` draws these shadows with the standard hatching, and `?look=NAME&shadowStyle=dark` keeps flat shadows with an ink look. Single values can be changed by the names in `INK_CONTROLS`, and with `inkLevels` and `inkShadow`.
+`?shadowStyle=strokes` draws these shadows with the classic hatching, and `?look=NAME&shadowStyle=dark` keeps flat shadows with an ink look. Single values can be changed by the names in `INK_CONTROLS`, and with `inkLevels` and `inkShadow`.
 
-The studio shows an ink look from its address, but its hatching controls only change the standard hatching. Use the stroke studio to tune ink looks.
+Ink looks are tuned in the stroke studio. The controls for the hatching in `camogli-3d.html` belong to the classic hatching and appear only with `?look=classic`.
 
 ## Tuning the strokes
 
-Open `debugStrokes.html` and choose the standard hatching or an ink look. It draws with the classes of the collector view and shows the values on three views at once:
+Open `debugStrokes.html` and choose a look. It draws with the classes of the collector view and shows the values on three views at once:
 
-- Three single strokes, enlarged, next to the line they aim at. "Standard in red" lays the standard strokes over them.
+- Three single strokes, enlarged, next to the line they aim at. "Untuned strokes in red" lays the strokes of the look without your changes over them.
 - One side of every tone level and a drop shadow in original size, with the measured darkness. A level that is too close to the one before is marked. Line type and spacings can be set for every level.
 - A real pile. It follows the sliders directly on fast computers, otherwise as soon as a slider rests. Click into it to look closer.
 
-The settings are in the address of the page: the entries of `STANDARD_HATCHING` under their names, the tone levels as `levels`, and for an ink look its name and values. The collector view, the studio and the brightness debug view read the same parameters. To make values the standard, move them from "Copy values" to `STANDARD_HATCHING` and `TONE_LEVELS` in `hatchingRules.js`, or to `INK_LOOKS` in `inkRules.js`.
+The settings are in the address of the page: the name of the look and its values, and for the classic hatching the entries of `STANDARD_HATCHING` and the tone levels as `levels`. The collector view, the studio and the brightness debug view read the same parameters. To make values the standard, move them from "Copy values" to `INK_LOOKS` in `inkRules.js`.
 
-"Round to whole pixels" (`hatchWholePixels`) is part of the standard look. The corners of a stroke are rounded, so pen width and bend change in jumps, and strokes in some directions end in a point while others keep their width. Without it, both follow their values exactly.
+"Round to whole pixels" (`hatchWholePixels`) is part of the classic hatching. The corners of a stroke are rounded, so pen width and bend change in jumps, and strokes in some directions end in a point while others keep their width. Without it, both follow their values exactly.
 
 ## Tuning the paper
 
@@ -131,7 +132,7 @@ Drop shadows are computed from the geometry and the key light (`buildSceneShadow
 2. Each cube is projected along the light onto the plane of the receiver. Only the part above the plane counts. The shadow is the convex hull of the projected corners.
 3. The shadows on one receiver are merged and clipped to its outline, then projected onto the drawing and clipped to what the camera sees.
 
-The result is a list of plain areas: `{ target, polygon, holes }`, which `Scene.capture()` hands over as `Area` objects; `target` is the floor or one side of one cube. A shadow on a cube is drawn right after its side, so nearer cubes still cover it. The sketch and the collector view fill the areas dark (`SHADOW_FILLS`). `?shadowStyle=color` fills them green on the floor and red on cubes, `?shadowStyle=hatch` hatches them like sides, `?shadowStyle=strokes` draws them with the strokes of the ink looks. The style applies to every export. In the studio, the checkbox "green and red" under "Drop shadows" switches to the coloured style.
+The result is a list of plain areas: `{ target, polygon, holes }`, which `Scene.capture()` hands over as `Area` objects; `target` is the floor or one side of one cube. A shadow on a cube is drawn right after its side, so nearer cubes still cover it. The ink looks draw them with strokes. `?shadowStyle=dark` fills the areas dark (`SHADOW_FILLS`), as the classic hatching does. `?shadowStyle=color` fills them green on the floor and red on cubes, `?shadowStyle=hatch` hatches them like sides, `?shadowStyle=strokes` draws them with the strokes of the ink looks. The style applies to every export. In the studio, the checkbox "green and red" under "Drop shadows" switches to the coloured style.
 
 ## Brightness of the sides
 
@@ -139,7 +140,7 @@ Every cube side gets one of five tone levels (`TONE_LEVELS` in `hatchingRules.js
 
 1. The brightness of a side says only how far it is turned to the key light, so sides in the shade differ from each other, too. Shadows of other cubes are not part of it; they are drawn as drop shadows.
 2. `assignToneLevels` picks the level from fixed limits, so a level means the same in every drawing. The visible sides of one cube never share a level: if two would, the one that is turned away further gets the next darker level.
-3. A level sets the distance of the strokes in pixels, independent of the size of the side, because the distance decides the tone. It grows with the stroke width, so `hatchWidth` changes the character of the drawing and the tones only a little.
+3. A level sets the thickness and the distance of the strokes in pixels, independent of the size of the side, because their ratio decides the tone. In the classic hatching, the distance grows with `hatchWidth`.
 4. The two lightest levels also have their outline drawn, so that they stay visible on the paper.
 
 `debugBrightness.html?hash=0x...` shows the result for a hash: the drawing, the level of every side, the darkness that sides and shadows really have in the finished drawing, and checks whether the steps are clear. It passes all URL parameters on to the collector view. Use it after every change of levels, strokes or paper.
@@ -163,7 +164,7 @@ Every cube side gets one of five tone levels (`TONE_LEVELS` in `hatchingRules.js
 - `inkRules.js`: the ink looks and their values.
 - `inkHatching.js`, `inkStroke.js`: the classes `InkHatching` and `InkStroke`, which draw the ink looks.
 - `surfaces.js`: the cube sides and the floor in perspective, for the direction and the gradient of the ink strokes.
-- `hatchingRules.js`: the standard hatching, the scale of tone levels, and the rule that picks a level for every side.
+- `hatchingRules.js`: the values of the classic hatching, the scale of tone levels, and the rule that picks a level for every side.
 - `debugBrightness.html` + `debugBrightness.js`: shows and measures the brightness of sides and shadows.
 - `hangingCubes.js`: finds cubes that hang in the air after the simulation.
 - `portableMath.js`: sine and cosine with the same result in every browser, for the simulation.

@@ -3,7 +3,8 @@
 
 import { sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
 
-// Standard hatching look, used by the collector view and the studio.
+// Standard values of the classic hatching (?look=classic). Of these, the ink looks in
+// inkRules.js, one of which is the standard look, use only `hatchSeed`.
 export const STANDARD_HATCHING = {
   hatchWidth: 1.6,
   hatchJitter: 1.1,

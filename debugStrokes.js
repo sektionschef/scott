@@ -24,6 +24,7 @@ import {
   TONE_LEVELS,
 } from "./hatchingRules.js";
 import {
+  CLASSIC_LOOK,
   createInkValues,
   INK_CONTROLS,
   INK_CROSS_LIMITS,
@@ -33,6 +34,8 @@ import {
   inkSideSettings,
   inkToParams,
   readInkParams,
+  readLookName,
+  STANDARD_LOOK,
 } from "./inkRules.js";
 import { InkStroke } from "./inkStroke.js";
 import { Stroke } from "./stroke.js";
@@ -53,9 +56,9 @@ const paper = new Background(decodePaperPreset(params) || {}).options;
 
 let hatching = readHatchingParams(params);
 let profile = decodeLevels(params) || createDefaultBrightnessProfile();
-// The ink look that is tuned: its name and values, or "" and null for the standard hatching.
+// The look that is tuned: its name, and its ink values or null for the classic hatching.
 let ink = readInkParams(params);
-let lookName = ink ? params.get("look") : "";
+let lookName = readLookName(params);
 let shadowStyle = ["dark", "strokes"].includes(params.get("shadowStyle")) ? params.get("shadowStyle") : defaultShadowStyle();
 let comparing = false;
 // The drawing of the pile and the rest of its look, taken from the collector view.
@@ -72,7 +75,7 @@ function setStatus(text) {
 // What the views show: the tuned values, or the standard while comparing.
 function shownLook() {
   return comparing
-    ? { hatching: STANDARD_HATCHING, brightnessProfile: createDefaultBrightnessProfile(), paper, ink: null, shadowStyle: "dark" }
+    ? { hatching: STANDARD_HATCHING, brightnessProfile: createDefaultBrightnessProfile(), paper, ink: createInkValues(STANDARD_LOOK) }
     : { hatching, brightnessProfile: profile, paper, ink, shadowStyle };
 }
 
@@ -369,11 +372,11 @@ function updateAddress() {
     params.delete("hatchEdgeInset");
   }
   params.set("levels", encodeLevels(profile));
+  params.set("look", lookName);
   if (ink) {
-    params.set("look", lookName);
     inkToParams(ink).forEach(([key, value]) => params.set(key, value));
   } else {
-    [...params.keys()].filter((key) => key === "look" || key.startsWith("ink")).forEach((key) => params.delete(key));
+    [...params.keys()].filter((key) => key.startsWith("ink")).forEach((key) => params.delete(key));
   }
   params.set("shadowStyle", shadowStyle);
   // An old per-face list would override the hatching.
@@ -398,7 +401,6 @@ function refreshControls() {
   document.body.dataset.ink = ink ? "1" : "0";
   byId("lookSelect").value = lookName;
   byId("shadowSelect").value = shadowStyle;
-  byId("reset").textContent = ink ? "Reset this look" : "Back to the standard";
   refreshers.forEach((refresh) => refresh());
 }
 
@@ -534,12 +536,13 @@ function buildControls() {
   byId("linesControls").appendChild(seedRow);
 }
 
-// Without an ink look, its controls are hidden and show the values of the first one.
+// With the classic hatching, its controls are hidden and show the values of the first one.
 const shownInk = () => ink || Object.values(INK_LOOKS)[0].values;
 
 function buildInkControls() {
-  byId("lookSelect").innerHTML = `<option value="">Standard</option>${Object.entries(INK_LOOKS)
-    .map(([name, { title }]) => `<option value="${name}">${title}</option>`).join("")}`;
+  byId("lookSelect").innerHTML = [...Object.entries(INK_LOOKS), [CLASSIC_LOOK, { title: "Classic" }]]
+    .map(([name, { title }]) => `<option value="${name}">${title}${name === STANDARD_LOOK ? " (standard)" : ""}</option>`)
+    .join("");
   byId("lookSelect").addEventListener("change", (event) => {
     lookName = event.target.value;
     ink = createInkValues(lookName);
@@ -615,7 +618,7 @@ function buildLevelControls() {
   TONE_LEVELS.forEach(({ name }, index) => {
     const column = document.createElement("div");
     column.className = "level";
-    column.innerHTML = `<strong>${index + 1} ${name}</strong><output id="tone${index}"></output><div class="standard-only">`
+    column.innerHTML = `<strong>${index + 1} ${name}</strong><output id="tone${index}"></output><div class="classic-only">`
       + `<label>Lines <select>${HATCH_MODES.map((mode) => `<option>${mode}</option>`).join("")}</select></label>`
       + `<label>Spacing <input type="number" min="${MIN_SPACING_PX}" max="${MAX_SPACING_PX}" step="0.1" /></label>`
       + `<label>Circles <input type="number" min="0" max="${MAX_SPACING_PX}" step="0.5" title="Spacing of the small circles, 0 for none" /></label></div>`;
@@ -694,7 +697,7 @@ byId("reset").addEventListener("click", () => {
 byId("copyValues").addEventListener("click", () => {
   const values = ink
     ? { look: lookName, shadowStyle, ...ink }
-    : { shadowStyle, hatching, levels: profile.bins.map(({ bin, ...level }) => level) };
+    : { look: lookName, shadowStyle, hatching, levels: profile.bins.map(({ bin, ...level }) => level) };
   copyText(JSON.stringify(values, null, 2), "Values copied. Paste them into the chat to make them the standard.");
 });
 byId("copyLink").addEventListener("click", () => {
