@@ -19,7 +19,7 @@ const CIRCLE_BASE_PX = 4;
 // - edgeInset: gap between a line and the outline in pixels
 // - trimRatio: limit of that gap, relative to the length of the line
 // - minVisible: shortest line that is drawn
-// - stroke: width, jitter, bend, color and wholePixels for Stroke
+// - stroke: width, jitter, bend and color for Stroke
 // - circles: null, or spacing (pixels), radius and jitter of small circles
 //
 // With `exact`, all lines stay inside the outline and outside the holes. Without

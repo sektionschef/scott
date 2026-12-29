@@ -443,21 +443,6 @@ function buildControls() {
     });
   }
 
-  const wholePixels = document.createElement("label");
-  wholePixels.className = "check";
-  wholePixels.title = "Pen width and bend change in jumps, and the thickness depends on the direction.";
-  wholePixels.innerHTML = `<input type="checkbox" /> Round to whole pixels, as in the standard`;
-  wholePixels.firstElementChild.addEventListener("change", (event) => {
-    hatching.hatchWholePixels = event.target.checked;
-    onChange();
-  });
-  refreshers.push(() => {
-    wholePixels.firstElementChild.checked = hatching.hatchWholePixels;
-  });
-  const roundingHint = document.createElement("p");
-  roundingHint.textContent = "Untick it to let pen width and bend follow the sliders without jumps.";
-  byId("strokeControls").append(wholePixels, roundingHint);
-
   const ink = document.createElement("label");
   ink.className = "control";
   ink.innerHTML = `<span>Ink colour</span><input type="color" />`;
