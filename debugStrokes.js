@@ -557,6 +557,18 @@ function buildInkControls() {
     read: () => inkParts().opacity,
     write: (opacity) => setInk({ ...inkParts(), opacity }),
   });
+  const second = document.createElement("label");
+  second.className = "control";
+  second.innerHTML = `<span>Colour of the second ink</span><input type="color" />`;
+  second.lastElementChild.addEventListener("input", (event) => {
+    // The opacity stays as it is.
+    ink.inkSecondColor = event.target.value + ink.inkSecondColor.slice(7);
+    onChange();
+  });
+  refreshers.push(() => {
+    second.lastElementChild.value = shownInk().inkSecondColor.slice(0, 7);
+  });
+  byId("inkControls").appendChild(second);
 }
 
 // Fields for the strokes of one level, or of the drop shadow. `rowOf` finds them in the

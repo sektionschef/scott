@@ -87,15 +87,20 @@ The hatching is one of the looks in `INK_LOOKS` (`inkRules.js`); `STANDARD_LOOK`
 | Name | Effect |
 |---|---|
 | `lines` | whole lines; the thickness of the strokes makes the tone |
-| `gradient` (standard) | the same, and every side gets darker towards one edge |
+| `gradient` | the same, and every side gets darker towards one edge |
 | `dashes` | short dashes with a gradient and almost no outlines |
+| `hand` | `gradient` with strokes that swell and fade and differ in weight and ink (`inkSwell`, `inkTone`, `inkVariation`, `inkPressure`) |
+| `open` | `gradient` with the lightest sides almost empty, held by a stronger outline (`inkOpen`, `inkOutline`) |
+| `blue`, `rust` | `gradient` with a second ink under the black strokes of the shadows (`inkSecond`, `inkSecondColor`) |
+| `hand-open` | `hand` and `open` together |
+| `hand-open-blue` (standard) | `hand`, `open` and `blue` together |
 | `classic` | the earlier hatching of `hatching.js`, with flat dark shadows |
 
 - The strokes of a side run parallel to one of its edges, in perspective (`surfaces.js`). The visible sides of a cube always have three different directions.
 - Only the darkest level has a crossing layer (`cross`), and `dashes` has none at all.
 - The gradient follows the key light: sides in the light get darker away from it, sides in the shade get darker towards it. So a light and a dark side contrast most at the edge they share.
 - Drop shadows are strokes, too. On the floor they lead away from the light, and they get thinner with the distance from their start. On a cube they cross the strokes of the side.
-- All strokes of one layer are a single SVG path, so strokes that touch do not get darker, while crossing layers do.
+- All strokes of one layer and one tone of ink are a single SVG path, so strokes that touch do not get darker, while crossing layers do.
 
 `?shadowStyle=strokes` draws these shadows with the classic hatching, and `?look=NAME&shadowStyle=dark` keeps flat shadows with an ink look. Single values can be changed by the names in `INK_CONTROLS`, and with `inkLevels` and `inkShadow`.
 
