@@ -50,7 +50,7 @@ const OPEN_BY_LEVEL = [1, 0.5, 0, 0, 0];
 
 export const CLASSIC_LOOK = "classic";
 // The look of the artwork when the URL names none.
-export const STANDARD_LOOK = "gradient";
+export const STANDARD_LOOK = "hand-open-blue";
 
 export const INK_LOOKS = {
   lines: { title: "Lines", values: LINE_VALUES },
