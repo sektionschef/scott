@@ -28,6 +28,7 @@ import {
   createInkValues,
   INK_CONTROLS,
   INK_CROSS_LIMITS,
+  INK_LAYER_LIMITS,
   INK_LOOKS,
   INK_SPACING_LIMITS,
   INK_WIDTH_LIMITS,
@@ -225,7 +226,10 @@ function paintLevels(context, image, scale) {
 const measureContext = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
 
 async function drawLevels() {
-  const image = await loadSvgImage(new Artwork(shownLook()).toSvg(levelsDrawing));
+  // The samples show the tones of the levels, so they must not depend on a focal point.
+  const look = shownLook();
+  const ink = look.ink && { ...look.ink, inkFocus: 0 };
+  const image = await loadSvgImage(new Artwork({ ...look, ink }).toSvg(levelsDrawing));
   paintLevels(byId("levelsCanvas").getContext("2d"), image, window.devicePixelRatio || 1);
   // Tones are measured at the resolution of the drawing, like in debugBrightness.html.
   paintLevels(measureContext, image, 1);
@@ -574,17 +578,19 @@ function buildInkControls() {
 // Fields for the strokes of one level, or of the drop shadow. `rowOf` finds them in the
 // values of a look.
 function addInkRow(column, rowOf, hasOutline) {
-  const fields = [["Width", "width", INK_WIDTH_LIMITS], ["Spacing", "spacing", INK_SPACING_LIMITS], ["Crossing", "cross", INK_CROSS_LIMITS]];
+  const fields = [["Width", "width", INK_WIDTH_LIMITS], ["Spacing", "spacing", INK_SPACING_LIMITS], ["Crossing", "cross", INK_CROSS_LIMITS], ["Layers", "layers", INK_LAYER_LIMITS, 1]];
   const part = document.createElement("div");
   part.className = "ink-only";
-  part.innerHTML = fields.map(([label, , { min, max }]) => (
-    `<label>${label} <input type="number" min="${min}" max="${max}" step="0.1" /></label>`
+  part.innerHTML = fields.map(([label, , { min, max }, step = 0.1]) => (
+    `<label>${label} <input type="number" min="${min}" max="${max}" step="${step}" /></label>`
   )).join("") + (hasOutline ? `<label>Outline <input type="checkbox" /></label>` : "");
   part.querySelectorAll('input[type="number"]').forEach((input, index) => {
-    const [, key, { min, max }] = fields[index];
+    const [, key, { min, max }, step] = fields[index];
+    // Looks without layers of their own leave the number out.
+    const read = () => rowOf(shownInk())[key] ?? min;
     input.addEventListener("input", () => {
       const value = Number(input.value);
-      if (input.value !== "" && value >= min && value <= max) {
+      if (input.value !== "" && value >= min && value <= max && (step !== 1 || Number.isInteger(value))) {
         rowOf(ink)[key] = value;
         onChange();
       }
@@ -593,8 +599,8 @@ function addInkRow(column, rowOf, hasOutline) {
     input.addEventListener("change", refreshControls);
     refreshers.push(() => {
       // While typing, "2." must not turn into "2".
-      if (Number(input.value) !== rowOf(shownInk())[key] || input.value === "") {
-        input.value = rowOf(shownInk())[key];
+      if (Number(input.value) !== read() || input.value === "") {
+        input.value = read();
       }
     });
   });

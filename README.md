@@ -94,10 +94,14 @@ The hatching is one of the looks in `INK_LOOKS` (`inkRules.js`); `STANDARD_LOOK`
 | `blue`, `rust` | `gradient` with a second ink under the black strokes of the shadows (`inkSecond`, `inkSecondColor`) |
 | `hand-open` | `hand` and `open` together |
 | `hand-open-blue` (standard) | `hand`, `open` and `blue` together |
+| `layers` | the standard with dark tones built from thin layers at narrow angles, like in an etching (`inkAngle`, and `cross` and `layers` in `inkLevels`) |
+| `focus` | the standard with a focal point: fine strokes and strong contrast there, looser and more open strokes further out (`inkFocus`) |
+| `layers-focus` | `layers` and `focus` together |
 | `classic` | the earlier hatching of `hatching.js`, with flat dark shadows |
 
 - The strokes of a side run parallel to one of its edges, in perspective (`surfaces.js`). The visible sides of a cube always have three different directions.
-- Only the darkest level has a crossing layer (`cross`), and `dashes` has none at all.
+- Only the darkest level has a crossing layer (`cross`), and `dashes` has none at all. In `layers`, the dark level has one and the darkest two; each further layer covers less of the light end of a side.
+- The focal point (`focus.js`) is the cube that shows large sides with strong contrast near the middle of the picture. It depends only on the pile, so every hash has its own.
 - The gradient follows the key light: sides in the light get darker away from it, sides in the shade get darker towards it. So a light and a dark side contrast most at the edge they share.
 - Drop shadows are strokes, too. On the floor they lead away from the light, and they get thinner with the distance from their start. On a cube they cross the strokes of the side.
 - All strokes of one layer and one tone of ink are a single SVG path, so strokes that touch do not get darker, while crossing layers do.
@@ -166,6 +170,7 @@ Every cube side gets one of five tone levels (`TONE_LEVELS` in `hatchingRules.js
 - `stroke.js`: the class `Stroke`, one stroke as if drawn by hand.
 - `inkRules.js`: the ink looks and their values.
 - `inkHatching.js`, `inkStroke.js`: the classes `InkHatching` and `InkStroke`, which draw the ink looks.
+- `focus.js`: the focal point of a pile, for the looks that have one.
 - `surfaces.js`: the cube sides and the floor in perspective, for the direction and the gradient of the ink strokes.
 - `hatchingRules.js`: the values of the classic hatching, the scale of tone levels, and the rule that picks a level for every side.
 - `debugBrightness.html` + `debugBrightness.js`: shows and measures the brightness of sides and shadows.
@@ -190,7 +195,7 @@ Every cube side gets one of five tone levels (`TONE_LEVELS` in `hatchingRules.js
 
 ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this repo as a directory build: `abx deploy-code --code-dir <dir> --backend arweave` (or `ipfs` with a dedicated gateway). The resolver serves `index.html` with `window.abxTokenData` injected, so the vendored Three.js r164 and cannon-es work as they are.
 
-- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `hangingCubes.js`, `fallRecording.js`, `framing.js`, `portableMath.js`, `timings.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `inkRules.js`, `inkHatching.js`, `inkStroke.js`, `surfaces.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `polygon-clipping.umd.min.js` and `vendor/`.
+- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `hangingCubes.js`, `fallRecording.js`, `framing.js`, `portableMath.js`, `timings.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `inkRules.js`, `inkHatching.js`, `inkStroke.js`, `surfaces.js`, `focus.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `polygon-clipping.umd.min.js` and `vendor/`.
 - Without a graphics card, as on the managed ABX renderer, the drawing is ready about 0.6 seconds after loading starts. The ABX capture waits for `abx.done()`, 10 seconds at most by default, so `render.captureDelay` can stay unset. A capture worker with a graphics card shows the live view, which can take up to 36 seconds; set `render.captureDelay` to `60000` for such a worker.
 - The page loads ES modules. If it is served in a sandbox without its own origin, the server must send `Access-Control-Allow-Origin`, otherwise nothing is drawn.
 - Set `render.aspectRatio` to `1.7778` (16:9) so stills are not letterboxed.

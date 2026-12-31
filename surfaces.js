@@ -1,11 +1,13 @@
 // The flat surfaces that the ink looks hatch, as plain data in drawing coordinates.
 //
-// A surface is { corners, shade }:
+// A surface is { corners, shade, aspect }:
 // - corners: the four projected corners of the whole surface, also where other cubes
 //   cover it. Strokes run parallel to the line from corner 0 to corner 1, as they
 //   would on the real surface, so they follow its perspective.
 // - shade: where the surface gets darker, as { along, across }. Both are between -1
 //   and 1: `along` counts from corner 0 to corner 1, `across` from corner 0 to corner 3.
+// - aspect: the real distance from corner 0 to corner 3, relative to that from corner 0 to
+//   corner 1. It is missing for the sides of cubes, which are squares.
 
 import * as THREE from "./vendor/three/three.module.js";
 import { keyLightDirection } from "./dropShadows.js";
@@ -41,7 +43,9 @@ export function buildSurfaces(scene, width, height) {
       return { corners: (leadsAway ? corners : flip(corners)).map(project), shade: null };
     },
     floor() {
-      return { corners: floorCorners(scene.cubes, lightDirection).map(project), shade: null };
+      const corners = floorCorners(scene.cubes, lightDirection);
+      const aspect = corners[0].distanceTo(corners[3]) / corners[0].distanceTo(corners[1]);
+      return { corners: corners.map(project), shade: null, aspect };
     },
   };
 }

@@ -11,7 +11,8 @@ import {
   STANDARD_HATCHING,
   TONE_LEVELS,
 } from "./hatchingRules.js";
-import { createInkValues, inkShadowSettings, inkSideSettings } from "./inkRules.js";
+import { createLooseness } from "./focus.js";
+import { createInkValues, focusSettings, inkShadowSettings, inkSideSettings } from "./inkRules.js";
 import { measure } from "./timings.js";
 import { pointsToSvgString, sanitizeHexColor, withSeededMathRandom } from "./drawingUtils.js";
 
@@ -96,8 +97,9 @@ export class Artwork {
     const frame = buildSvgFrameParts(width, height, "artworkFrame", this.appearance);
     const noise = buildSvgNoiseLayer(width, height, "artwork", this.appearance);
     const levelBySide = assignToneLevels(faces);
+    const loosenessOf = this.ink?.inkFocus > 0 ? createLooseness(drawing, levelBySide) : null;
     const areas = measure("hatching", () => orderAreas(faces, shadows)
-      .map((area) => area.toSvg(this.lookOf(area, levelBySide), buildSelectionOverlay(area, selection)))
+      .map((area) => area.toSvg(this.lookOf(area, levelBySide, loosenessOf), buildSelectionOverlay(area, selection)))
       .join(""));
 
     return `<defs>${background.defs}${frame.defs}${noise.defs}</defs>${frame.background}${frame.before}`
@@ -105,8 +107,11 @@ export class Artwork {
       + `${noise.content}${frame.after}${frame.overlay}`;
   }
 
-  lookOf(area, levelBySide) {
-    return area.layer === "shadow" ? this.shadowLook(area) : this.sideLook(levelBySide.get(area));
+  lookOf(area, levelBySide, loosenessOf) {
+    const look = area.layer === "shadow" ? this.shadowLook(area) : this.sideLook(levelBySide.get(area));
+    return loosenessOf && look.ink
+      ? { ...look, ink: focusSettings(look.ink, this.ink.inkFocus, loosenessOf(area)) }
+      : look;
   }
 
   sideLook(level) {
