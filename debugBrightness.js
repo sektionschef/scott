@@ -7,7 +7,6 @@
 
 import { Area } from "./area.js";
 import { Artwork } from "./artwork.js";
-import { warpRing } from "./warp.js";
 import { assignToneLevels, MIN_TONE_STEP, TONE_LEVELS } from "./hatchingRules.js";
 
 const LEVEL_COLORS = ["#fdeebb", "#f6bd60", "#e07a3f", "#a83a4b", "#4b1f5e"];
@@ -66,16 +65,6 @@ async function rasterize(svg, width, height) {
 
 function areaPath({ polygon, holes }) {
   return new Path2D([polygon, ...holes].map((ring) => `M${ring.map(({ x, y }) => `${x},${y}`).join("L")}Z`).join(""));
-}
-
-// The areas where the finished drawing shows them, if its look bends the picture.
-function bendAreas(drawing, look) {
-  const { warp } = new Artwork(look);
-  if (!warp) {
-    return drawing;
-  }
-  const bend = (area) => ({ ...area, polygon: warpRing(area.polygon, warp), holes: area.holes.map((hole) => warpRing(hole, warp)) });
-  return { ...drawing, faces: drawing.faces.map(bend), shadows: drawing.shadows.map(bend) };
 }
 
 // Mean darkness of every area in the finished drawing, relative to the paper, as
@@ -264,8 +253,7 @@ async function main() {
   document.getElementById("randomButton").addEventListener("click", () => openHash(randomHash()));
 
   details.textContent = "Computing the drawing. This takes a few seconds.";
-  const { svg, drawing: straightDrawing, look } = await runCollectorView();
-  const drawing = bendAreas(straightDrawing, look);
+  const { svg, drawing, look } = await runCollectorView();
   const levelBySide = assignToneLevels(drawing.faces);
   const rows = (await measureTones(svg, drawing)).map((row, index) => (
     { ...row, index, group: row.area.layer === "shadow" ? SHADOW_GROUP : levelBySide.get(row.area) }

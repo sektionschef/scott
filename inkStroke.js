@@ -13,9 +13,8 @@ const SWELL_TREMBLE_PX = 0.6;
 // - bow: height of the bow as a share of the length; the side is random
 // - pressure: how much thinner the ends are than the middle, 0 to 1
 // - swell: how much the hand presses and lifts along the stroke, 0 to 1
-// - warp: moves every point of the finished stroke (see warp.js), or null
 export class InkStroke {
-  constructor(start, end, startWidth, endWidth, { stray, bow, pressure, swell = 0, warp = null }) {
+  constructor(start, end, startWidth, endWidth, { stray, bow, pressure, swell = 0 }) {
     this.start = start;
     this.end = end;
     this.startWidth = startWidth;
@@ -24,7 +23,6 @@ export class InkStroke {
     this.bow = bow;
     this.pressure = pressure;
     this.swell = swell;
-    this.warp = warp;
   }
 
   // Path data. Draws random numbers, so every call gives another stroke.
@@ -36,11 +34,8 @@ export class InkStroke {
     const side = miss() * 0.25;
     const bow = (Math.random() * 2 - 1) * this.bow * length;
     const point = (distance, offset) => {
-      const flat = {
-        x: this.start.x + along.x * distance - along.y * offset,
-        y: this.start.y + along.y * distance + along.x * offset,
-      };
-      const { x, y } = this.warp ? this.warp(flat) : flat;
+      const x = this.start.x + along.x * distance - along.y * offset;
+      const y = this.start.y + along.y * distance + along.x * offset;
       return `${x.toFixed(2)} ${y.toFixed(2)}`;
     };
 

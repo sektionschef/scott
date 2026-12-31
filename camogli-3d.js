@@ -2051,10 +2051,12 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   return { toSvg: () => currentSketchSvg() };
 }
 
-function captureDrawing() {
+function captureDrawing(distortion = INK?.inkSkew) {
   const { width, height } = getExportFrameSize();
-  return scene.capture(width, height);
+  return scene.capture(width, height, distortion);
 }
+// For the stroke studio, which changes the distortion of a finished pile.
+window.captureCamogliDrawing = captureDrawing;
 
 function describeDrawing({ faces, shadows }) {
   return `${faces.length} visible pieces of cube sides and ${shadows.length} drop shadows`;

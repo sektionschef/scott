@@ -359,12 +359,13 @@ export class Scene {
   }
 
   // The current view as a drawing for Artwork: every visible piece of a side and
-  // every drop shadow is an Area, in coordinates of a width x height image.
-  capture(width, height) {
+  // every drop shadow is an Area, in coordinates of a width x height image. The cubes
+  // can be drawn with a `distortion` (see cubeShape); it does not move them.
+  capture(width, height, distortion = 0) {
     this.scene.updateMatrixWorld();
     this.camera.updateMatrixWorld();
-    const sides = measure("visibility", () => findVisibleSides(this, width, height));
-    const surfaces = buildSurfaces(this, width, height);
+    const sides = measure("visibility", () => findVisibleSides(this, width, height, distortion));
+    const surfaces = buildSurfaces(this, width, height, distortion);
     const floorSurface = surfaces.floor();
     const surfaceUnder = ({ kind, cubeIndex, faceName }) => (kind === "floor"
       ? floorSurface
@@ -373,7 +374,7 @@ export class Scene {
       .map(sanitizeScreenPolygon)
       .filter(Boolean)
       .map((polygon) => ({ ...side, polygon, surface: surfaces.side(side) })));
-    const shadows = measure("shadows", () => buildSceneShadows(this, width, height, sides));
+    const shadows = measure("shadows", () => buildSceneShadows(this, width, height, sides, distortion));
     return {
       width,
       height,

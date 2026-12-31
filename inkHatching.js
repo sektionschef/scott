@@ -41,7 +41,7 @@ const LAYER_OPEN = { first: 0.15, step: 0.3 };
 // - dash, gap: length of the dashes and of the gaps between them in pixels; without
 //   `dash`, a stroke runs across the whole area
 // - outline: width of the outline, 0 for none
-// - color, and stray, bow, pressure, swell and warp for InkStroke
+// - color, and stray, bow, pressure and swell for InkStroke
 // - toneVariation: how much the ink of single strokes differs, 0 to 1
 // - open: share of the surface that stays empty at its light end, 0 to 1
 // - second: a layer of another ink under the strokes, { color, coverage }, or null
@@ -55,17 +55,17 @@ export class InkHatching {
   }
 
   toSvg() {
-    const { corners: [a, b, c, d], shade } = this.surface;
+    const { corners: [a, b, c, d], shade, margin } = this.surface;
     const { cross, outline } = this.settings;
     const { second, color, spacing, toneVariation } = this.settings;
     const angle = (this.settings.angle * Math.PI) / 180;
-    const crossed = createLines([a, d, c, b], shade && { along: shade.across, across: shade.along });
+    const crossed = createLines([a, d, c, b], shade && { along: shade.across, across: shade.along }, margin);
     const turned = (turns) => createTurnedLines(this.surface, turns * angle);
     let svg = "";
     if (second) {
       svg += buildPaths(this.buildLayer(angle ? turned(-1) : crossed, second.coverage * spacing, 0), second.color, toneVariation);
     }
-    const layers = [this.buildLayer(createLines([a, b, c, d], shade), this.settings.width)];
+    const layers = [this.buildLayer(createLines([a, b, c, d], shade, margin), this.settings.width)];
     if (cross > 0 && !angle) {
       layers.push(this.buildLayer(crossed, cross));
     }
@@ -220,34 +220,39 @@ function cutAtBorder({ start, end }, darknessAt, border) {
 //   the way, and placeAt(share) is that point as [along, across] of `shade`.
 //
 // Here, they are parallel to the line from corner 0 to corner 1.
-function createLines(corners, shade) {
+function createLines(corners, shade, margin = 0) {
   const place = createPerspective(corners);
+  const widening = 1 + 2 * margin;
   return {
-    size: meanDistance(corners),
+    size: meanDistance(corners) * widening,
     shade,
-    lineAt: (across) => ({
-      pointAt: (share, shift = 0) => place(share, across + shift),
-      placeAt: (share) => [share, across],
-    }),
+    lineAt: (share) => {
+      const across = share * widening - margin;
+      return {
+        pointAt: (along, shift = 0) => place(along, across + shift * widening),
+        placeAt: (along) => [along, across],
+      };
+    },
   };
 }
 
-// The same, turned by an angle on the surface. Lines end at the borders of the surface,
-// because the perspective is not valid far outside.
-function createTurnedLines({ corners, shade, aspect = 1 }, angle) {
+// The same, turned by an angle on the surface. Lines end at the borders of the surface
+// and its margin, because the perspective is not valid far outside.
+function createTurnedLines({ corners, shade, aspect = 1, margin = 0 }, angle) {
   const place = createPerspective(corners);
   const direction = { x: Math.cos(angle), y: Math.sin(angle) };
   const normal = { x: -direction.y, y: direction.x };
   // Half the way from the first to the last line, on a surface that is 1 long and `aspect` wide.
-  const reach = (Math.abs(normal.x) + Math.abs(normal.y) * aspect) / 2;
+  const half = 0.5 + margin;
+  const reach = (Math.abs(normal.x) + Math.abs(normal.y) * aspect) * half;
   const pointOnLine = (offset, distance) => [
     0.5 + normal.x * offset + direction.x * distance,
     0.5 + (normal.y * offset + direction.y * distance) / aspect,
   ];
   // Distances at which the line at `offset` enters and leaves the surface.
   const findEnds = (offset) => {
-    const alongRange = [-0.5, 0.5].map((border) => (border - normal.x * offset) / direction.x);
-    const acrossRange = [-0.5, 0.5].map((border) => (border * aspect - normal.y * offset) / direction.y);
+    const alongRange = [-half, half].map((border) => (border - normal.x * offset) / direction.x);
+    const acrossRange = [-half, half].map((border) => (border * aspect - normal.y * offset) / direction.y);
     return [
       Math.max(Math.min(...alongRange), Math.min(...acrossRange)),
       Math.min(Math.max(...alongRange), Math.max(...acrossRange)),

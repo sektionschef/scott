@@ -10,7 +10,7 @@
 import * as THREE from "./vendor/three/three.module.js";
 import { clipPolygons, getPolygonClipping, pcRingToScreenPoints, pointsToPcPolygon, sanitizeScreenPolygon } from "./clipping.js";
 import { polygonArea } from "./polygon.js";
-import { CUBE_EDGE_PAIRS, cubeWorldVertices, FLOOR_HALF_SIZE, FLOOR_Y, projectWorldToSvg } from "./sceneGeometry.js";
+import { CUBE_EDGE_PAIRS, cubeShape, cubeWorldVertices, FLOOR_HALF_SIZE, FLOOR_Y, projectWorldToSvg } from "./sceneGeometry.js";
 
 // Heights above a receiver plane below this count as contact, in world units.
 const SHADOW_CONTACT_EPSILON = 1e-3;
@@ -146,13 +146,13 @@ function multiPolygonToShadowAreas(multiPolygon, target) {
 }
 
 // Visible drop shadows of the current scene in drawing coordinates. `faces` are
-// the visible cube sides from findVisibleSides.
-export function buildSceneShadows(scene, width, height, faces) {
+// the visible cube sides from findVisibleSides, with the same `distortion`.
+export function buildSceneShadows(scene, width, height, faces, distortion = 0) {
   if (!getPolygonClipping()) {
     throw new Error("Drop shadows need polygon-clipping.umd.min.js, which is not loaded.");
   }
   const lightDirection = keyLightDirection(scene.lights.key);
-  const cubes = scene.cubes.map((cube, cubeIndex) => ({ cubeIndex, vertices: cubeWorldVertices(cube) }));
+  const cubes = scene.cubes.map((cube, cubeIndex) => ({ cubeIndex, vertices: cubeShape(cube, distortion).vertices }));
   // Straight lines stay straight in the camera projection, so corners suffice.
   const toDrawing = (receiver, multiPolygon) => multiPolygon.map((polygon) => polygon.map((ring) => ring.map((point) => {
     const { x, y } = projectWorldToSvg(receiver.toWorld(point), scene.camera, width, height);

@@ -1,6 +1,6 @@
 // The flat surfaces that the ink looks hatch, as plain data in drawing coordinates.
 //
-// A surface is { corners, shade, aspect }:
+// A surface is { corners, shade, aspect, margin }:
 // - corners: the four projected corners of the whole surface, also where other cubes
 //   cover it. Strokes run parallel to the line from corner 0 to corner 1, as they
 //   would on the real surface, so they follow its perspective.
@@ -8,9 +8,12 @@
 //   and 1: `along` counts from corner 0 to corner 1, `across` from corner 0 to corner 3.
 // - aspect: the real distance from corner 0 to corner 3, relative to that from corner 0 to
 //   corner 1. It is missing for the sides of cubes, which are squares.
+// - margin: how far strokes go on beyond the surface, as a share of its size. The hatching
+//   keeps to the perfect cube, so on a distorted one it must reach the moved edges.
 
 import * as THREE from "./vendor/three/three.module.js";
 import { keyLightDirection } from "./dropShadows.js";
+import { polygonArea } from "./polygon.js";
 import { cubeWorldVertices, FLOOR_Y, projectWorldToSvg } from "./sceneGeometry.js";
 
 // The strokes on the left and right sides of a cube run along one of its three
@@ -20,27 +23,41 @@ const TURNED_SIDES = new Set(["left", "right", "top", "bottom"]);
 // Space around the shadows on the floor, in world units.
 const FLOOR_MARGIN = 0.5;
 
+// A corner can move a little further than the distortion says, because tilts add up.
+const MARGIN_SCALE = 1.3;
+// A side that is hardly visible on the perfect cube cannot guide the strokes on the
+// distorted one. It needs at least this share of the area.
+const MIN_IDEAL_SHARE = 0.5;
+
 const turn = ([a, b, c, d]) => [b, c, d, a];
 const flip = ([a, b, c, d]) => [b, a, d, c];
 
-export function buildSurfaces(scene, width, height) {
+export function buildSurfaces(scene, width, height, distortion = 0) {
   const lightDirection = keyLightDirection(scene.lights.key);
   const project = (point) => {
     const { x, y } = projectWorldToSvg(point, scene.camera, width, height);
     return { x, y };
   };
-  const sideCorners = ({ faceName, worldPoints }) => (TURNED_SIDES.has(faceName) ? turn(worldPoints) : worldPoints);
+  const margin = distortion * MARGIN_SCALE;
+  const guideOf = (side) => {
+    const drawnArea = (points) => polygonArea(points.map(project));
+    return drawnArea(side.ideal.worldPoints) < MIN_IDEAL_SHARE * drawnArea(side.worldPoints) ? side : side.ideal;
+  };
+  const sideCorners = (side) => {
+    const { worldPoints } = guideOf(side);
+    return TURNED_SIDES.has(side.faceName) ? turn(worldPoints) : worldPoints;
+  };
 
   return {
     side(side) {
       const corners = sideCorners(side);
-      return { corners: corners.map(project), shade: sideShade(corners, side.worldNormal, lightDirection) };
+      return { corners: corners.map(project), shade: sideShade(corners, side.ideal.worldNormal, lightDirection), margin };
     },
     // The strokes of a shadow cross those of the side and lead away from the light.
     shadowOnSide(side) {
       const corners = turn(sideCorners(side));
       const leadsAway = corners[1].clone().sub(corners[0]).dot(lightDirection) >= 0;
-      return { corners: (leadsAway ? corners : flip(corners)).map(project), shade: null };
+      return { corners: (leadsAway ? corners : flip(corners)).map(project), shade: null, margin };
     },
     floor() {
       const corners = floorCorners(scene.cubes, lightDirection);

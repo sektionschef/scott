@@ -5,7 +5,6 @@ import { pointsToSvgString } from "./drawingUtils.js";
 import { Hatching } from "./hatching.js";
 import { InkHatching } from "./inkHatching.js";
 import { polygonBounds } from "./polygon.js";
-import { warpRing } from "./warp.js";
 
 // - layer: "side" or "shadow"
 // - id: identifies the area in the studio and in its URL parameters
@@ -56,15 +55,14 @@ export class Area {
       && this.target.faceName === other.target.faceName;
   }
 
-  // `look` is { fill, outline, hatching, ink, warp }, each of them optional:
+  // `look` is { fill, outline, hatching, ink }, each of them optional:
   // - fill: { color, opacity }
   // - outline: { color, opacity, width }
   // - hatching: the settings of Hatching
   // - ink: the settings of InkHatching
-  // - warp: bends the shape; `ink` has its own reference to it (see warp.js)
   // `overlay` is SVG that is put on top.
-  toSvg({ fill = null, outline = null, hatching = null, ink = null, warp = null }, overlay = "") {
-    const shape = fill || outline ? this.buildShapeSvg(fill, outline, warp) : "";
+  toSvg({ fill = null, outline = null, hatching = null, ink = null }, overlay = "") {
+    const shape = fill || outline ? this.buildShapeSvg(fill, outline) : "";
     // Sides have always been hatched across their notches; shadows keep to their outline.
     const lines = hatching
       ? new Hatching(this.polygon, hatching, { holes: this.holes, exact: this.layer === "shadow" }).toSvg()
@@ -73,8 +71,8 @@ export class Area {
     return `<g data-face-id="${this.id}" data-layer="${this.layer}">${shape}${lines}${inkLines}${overlay}</g>`;
   }
 
-  buildShapeSvg(fill, outline, warp) {
-    const d = [this.polygon, ...this.holes].map((ring) => `M${pointsToSvgString(warp ? warpRing(ring, warp) : ring)}Z`).join("");
+  buildShapeSvg(fill, outline) {
+    const d = [this.polygon, ...this.holes].map((ring) => `M${pointsToSvgString(ring)}Z`).join("");
     const fillSvg = fill ? `fill="${fill.color}" fill-opacity="${fill.opacity}" fill-rule="evenodd"` : `fill="none"`;
     const outlineSvg = outline
       ? `stroke="${outline.color}" stroke-opacity="${outline.opacity}" stroke-width="${outline.width}"`

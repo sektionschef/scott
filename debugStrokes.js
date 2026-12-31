@@ -226,9 +226,9 @@ function paintLevels(context, image, scale) {
 const measureContext = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
 
 async function drawLevels() {
-  // The samples show the tones of the levels, so they must not depend on the place in the picture.
+  // The samples show the tones of the levels, so they must not depend on a focal point.
   const look = shownLook();
-  const ink = look.ink && { ...look.ink, inkFocus: 0, inkWarp: 0 };
+  const ink = look.ink && { ...look.ink, inkFocus: 0 };
   const image = await loadSvgImage(new Artwork({ ...look, ink }).toSvg(levelsDrawing));
   paintLevels(byId("levelsCanvas").getContext("2d"), image, window.devicePixelRatio || 1);
   // Tones are measured at the resolution of the drawing, like in debugBrightness.html.
@@ -260,8 +260,11 @@ let pileLoadCount = 0;
 let pileMs = 0;
 let lastChangeAt = 0;
 
-// The collector view computes the pile. Its page is needed only for that; afterwards
-// the drawing is redrawn here.
+// The collector view computes the pile. Afterwards, its page only answers when the cubes
+// get another distortion; the drawing is redrawn here.
+// The page that computed `pile`. It stays until the next pile is ready.
+let pileFrame = null;
+
 async function loadPile() {
   pileLoadCount += 1;
   const count = pileLoadCount;
@@ -286,25 +289,32 @@ async function loadPile() {
     if (count !== pileLoadCount) {
       return;
     }
-    const { lastCamogliDrawing: drawing, lastCamogliLook: look } = frame.contentWindow;
-    // Areas of the frame would use the random numbers of the frame, so they are
-    // built again with the class of this page.
-    const rebuild = (area) => new Area(JSON.parse(JSON.stringify(area)));
-    pile = {
-      look,
-      drawing: { width: drawing.width, height: drawing.height, faces: drawing.faces.map(rebuild), shadows: drawing.shadows.map(rebuild) },
-    };
+    pile = { look: frame.contentWindow.lastCamogliLook, capture: frame.contentWindow.captureCamogliDrawing, distortion: null, drawing: null };
+    pileFrame?.remove();
+    pileFrame = frame;
     byId("pileStatus").textContent = "Click into the picture to look closer.";
     redrawPile();
   } catch (error) {
     byId("pileStatus").textContent = `The pile could not be computed: ${error.message}`;
   } finally {
-    frame.remove();
+    if (frame !== pileFrame) {
+      frame.remove();
+    }
   }
 }
 
 function buildPileSvg() {
-  return new Artwork({ ...pile.look, ...shownLook() }).toSvg(pile.drawing);
+  const look = { ...pile.look, ...shownLook() };
+  const distortion = look.ink?.inkSkew || 0;
+  if (pile.distortion !== distortion) {
+    const { width, height, faces, shadows } = pile.capture(distortion);
+    // Areas of the frame would use the random numbers of the frame, so they are
+    // built again with the class of this page.
+    const rebuild = (area) => new Area(JSON.parse(JSON.stringify(area)));
+    pile.drawing = { width, height, faces: faces.map(rebuild), shadows: shadows.map(rebuild) };
+    pile.distortion = distortion;
+  }
+  return new Artwork(look).toSvg(pile.drawing);
 }
 
 async function drawPile() {
