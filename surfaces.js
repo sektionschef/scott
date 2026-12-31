@@ -27,31 +27,28 @@ const FLOOR_MARGIN = 0.5;
 const MARGIN_SCALE = 1.3;
 // A side that is hardly visible on the perfect cube cannot guide the strokes on the
 // distorted one. It needs at least this share of the area.
-const MIN_IDEAL_SHARE = 0.5;
+const MIN_PERFECT_SHARE = 0.5;
 
 const turn = ([a, b, c, d]) => [b, c, d, a];
 const flip = ([a, b, c, d]) => [b, a, d, c];
 
-export function buildSurfaces(scene, width, height, distortion = 0) {
+export function buildSurfaces(scene, width, height) {
   const lightDirection = keyLightDirection(scene.lights.key);
   const project = (point) => {
     const { x, y } = projectWorldToSvg(point, scene.camera, width, height);
     return { x, y };
   };
-  const margin = distortion * MARGIN_SCALE;
-  const guideOf = (side) => {
-    const drawnArea = (points) => polygonArea(points.map(project));
-    return drawnArea(side.ideal.worldPoints) < MIN_IDEAL_SHARE * drawnArea(side.worldPoints) ? side : side.ideal;
-  };
-  const sideCorners = (side) => {
-    const { worldPoints } = guideOf(side);
-    return TURNED_SIDES.has(side.faceName) ? turn(worldPoints) : worldPoints;
+  const margin = scene.distortion * MARGIN_SCALE;
+  const drawnArea = (points) => polygonArea(points.map(project));
+  const sideCorners = ({ faceName, worldPoints, perfectPoints }) => {
+    const corners = drawnArea(perfectPoints) < MIN_PERFECT_SHARE * drawnArea(worldPoints) ? worldPoints : perfectPoints;
+    return TURNED_SIDES.has(faceName) ? turn(corners) : corners;
   };
 
   return {
     side(side) {
       const corners = sideCorners(side);
-      return { corners: corners.map(project), shade: sideShade(corners, side.ideal.worldNormal, lightDirection), margin };
+      return { corners: corners.map(project), shade: sideShade(corners, side.worldNormal, lightDirection), margin };
     },
     // The strokes of a shadow cross those of the side and lead away from the light.
     shadowOnSide(side) {

@@ -14,7 +14,7 @@ import { buildSceneShadows, floorShadowPoints } from "./dropShadows.js";
 import { fitCameraPosition } from "./framing.js";
 import { findHangingCubes } from "./hangingCubes.js";
 import { portableCos, portableSin } from "./portableMath.js";
-import { cubeWorldVertices, FLOOR_HALF_SIZE } from "./sceneGeometry.js";
+import { createCubeShape, CUBE_EDGE_PAIRS, CUBE_FACE_DEFS, cubeWorldVertices, FLOOR_HALF_SIZE } from "./sceneGeometry.js";
 import { buildSurfaces } from "./surfaces.js";
 import { measure } from "./timings.js";
 import { findVisibleSides } from "./visibleSides.js";
@@ -53,8 +53,10 @@ const EXTRA_SECONDS = 6;
 const MAX_EXTRA_ROUNDS = 3;
 
 export class Scene {
-  constructor({ cubeCount, aspect, random }) {
+  // `distortion` is how much the cubes differ from perfect ones; see createCubeShape().
+  constructor({ cubeCount, aspect, random, distortion = 0 }) {
     this.random = random;
+    this.distortion = distortion;
     this.cubeCount = cubeCount;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xffffff);
@@ -203,19 +205,23 @@ export class Scene {
     const spawnHalf = Math.max(0.34, (CONTAINER_SIZE / 2) - SPAWN_INSET);
     const ringAngle = index * 2.399963229728653;
     const ringRadius = ((index % 5) / 4) * spawnHalf;
+    const turned = new CANNON.Quaternion();
+    setQuaternionFromEuler(
+      turned,
+      (this.random() - 0.5) * Math.PI * 0.05,
+      this.random() * Math.PI * 2,
+      (this.random() - 0.5) * Math.PI * 0.05
+    );
+    const shape = createCubeShape(edge, this.distortion, [turned.x, turned.y, turned.z, turned.w]);
     const body = new CANNON.Body({ mass: 1.4, material: this.cubeSurface });
-    body.addShape(new CANNON.Box(new CANNON.Vec3(edge / 2, edge / 2, edge / 2)));
+    // cannon-es derives the inertia here, which is right only while the body is not turned.
+    body.addShape(this.distortion > 0 ? createSolid(shape) : new CANNON.Box(new CANNON.Vec3(edge / 2, edge / 2, edge / 2)));
     body.position.set(
       portableCos(ringAngle) * ringRadius,
       SPAWN_BASE_Y + index * SPAWN_Y_STEP,
       portableSin(ringAngle) * ringRadius
     );
-    setQuaternionFromEuler(
-      body.quaternion,
-      (this.random() - 0.5) * Math.PI * 0.05,
-      this.random() * Math.PI * 2,
-      (this.random() - 0.5) * Math.PI * 0.05
-    );
+    body.quaternion.copy(turned);
     body.linearDamping = 0; // see dampCubes()
     body.angularDamping = 0;
     body.allowSleep = true;
@@ -227,14 +233,14 @@ export class Scene {
 
     const palette = [this.materials.cube, this.materials.cubeDark, this.materials.cubeLight];
     const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(edge, edge, edge),
+      this.distortion > 0 ? createGeometry(shape) : new THREE.BoxGeometry(edge, edge, edge),
       palette[index % palette.length]
     );
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     this.scene.add(mesh);
 
-    this.cubes.push({ body, mesh, edge });
+    this.cubes.push({ body, mesh, edge, shape });
     this.objects.push({ body, mesh });
   }
 
@@ -359,13 +365,12 @@ export class Scene {
   }
 
   // The current view as a drawing for Artwork: every visible piece of a side and
-  // every drop shadow is an Area, in coordinates of a width x height image. The cubes
-  // can be drawn with a `distortion` (see cubeShape); it does not move them.
-  capture(width, height, distortion = 0) {
+  // every drop shadow is an Area, in coordinates of a width x height image.
+  capture(width, height) {
     this.scene.updateMatrixWorld();
     this.camera.updateMatrixWorld();
-    const sides = measure("visibility", () => findVisibleSides(this, width, height, distortion));
-    const surfaces = buildSurfaces(this, width, height, distortion);
+    const sides = measure("visibility", () => findVisibleSides(this, width, height));
+    const surfaces = buildSurfaces(this, width, height);
     const floorSurface = surfaces.floor();
     const surfaceUnder = ({ kind, cubeIndex, faceName }) => (kind === "floor"
       ? floorSurface
@@ -374,7 +379,7 @@ export class Scene {
       .map(sanitizeScreenPolygon)
       .filter(Boolean)
       .map((polygon) => ({ ...side, polygon, surface: surfaces.side(side) })));
-    const shadows = measure("shadows", () => buildSceneShadows(this, width, height, sides, distortion));
+    const shadows = measure("shadows", () => buildSceneShadows(this, width, height, sides));
     return {
       width,
       height,
@@ -382,6 +387,31 @@ export class Scene {
       shadows: shadows.map((shadow, index) => Area.shadow({ ...shadow, surface: surfaceUnder(shadow.target) }, index)),
     };
   }
+}
+
+// A distorted cube for the physics. Its centre of mass is taken to be that of the perfect cube.
+function createSolid({ corners, normals }) {
+  const toCannon = ({ x, y, z }) => new CANNON.Vec3(x, y, z);
+  const solid = new CANNON.ConvexPolyhedron({
+    vertices: corners.map(toCannon),
+    faces: CUBE_FACE_DEFS.map(({ indices }) => [...indices]),
+    normals: CUBE_FACE_DEFS.map(({ name }) => toCannon(normals[name])),
+  });
+  // cannon-es lists every edge once per side and direction, which makes collisions slow.
+  solid.uniqueEdges = CUBE_EDGE_PAIRS.map(([a, b]) => {
+    const edge = toCannon(corners[b].clone().sub(corners[a]));
+    edge.normalize();
+    return edge;
+  });
+  return solid;
+}
+
+// The same for the live view, with two triangles per side.
+function createGeometry({ corners }) {
+  const points = CUBE_FACE_DEFS.flatMap(({ indices: [a, b, c, d] }) => [a, b, c, a, c, d].map((index) => corners[index]));
+  const geometry = new THREE.BufferGeometry().setFromPoints(points);
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 // Quaternion.setFromEuler() of cannon-es for the order XYZ, with portable sine and cosine.

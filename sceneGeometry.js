@@ -32,26 +32,19 @@ export const CUBE_EDGE_PAIRS = [
   [0, 4], [1, 5], [2, 6], [3, 7],
 ];
 
-export function cubeWorldVertices(cube) {
-  const { mesh, edge } = cube;
-  return CUBE_LOCAL_VERTICES.map((vertex) => (
-    vertex.clone().multiplyScalar(edge).applyQuaternion(mesh.quaternion).add(mesh.position)
-  ));
-}
-
-// The shape that is drawn for a cube, as { vertices, normals }, with the normals by the names
-// of the sides. `distortion` is how far a corner can move along each edge, as a share of the
-// edge length. Every side is shifted and tilted a little, and the corners lie where three
-// sides meet, so sides stay flat and edges stay straight. The same cube in the same place
-// always gets the same shape.
-export function cubeShape(cube, distortion = 0) {
-  const { mesh, edge } = cube;
-  const toWorldNormal = (normal) => normal.clone().applyQuaternion(mesh.quaternion).normalize();
+// The shape of a cube around the origin, as { corners, normals }, with the normals by the
+// names of the sides. `distortion` is how far a corner can move along each edge, as a share
+// of the edge length. Every side is shifted and tilted a little, and the corners lie where
+// three sides meet, so sides stay flat and edges stay straight. The shape depends only on
+// `seedValues`.
+export function createCubeShape(edge, distortion, seedValues) {
   if (distortion === 0) {
-    const normals = Object.fromEntries(CUBE_FACE_DEFS.map(({ name, normal }) => [name, toWorldNormal(normal)]));
-    return { vertices: cubeWorldVertices(cube), normals };
+    return {
+      corners: CUBE_LOCAL_VERTICES.map((vertex) => vertex.clone().multiplyScalar(edge)),
+      normals: Object.fromEntries(CUBE_FACE_DEFS.map(({ name, normal }) => [name, normal])),
+    };
   }
-  const random = createPlaceRandom(mesh.position);
+  const random = createShapeRandom(seedValues);
   // Every side as the plane { x | normal * x = distance }, on a cube with edge length 1.
   const planes = CUBE_FACE_DEFS.map(({ name, normal, indices }) => {
     const [a, b, , d] = indices.map((index) => CUBE_LOCAL_VERTICES[index]);
@@ -60,11 +53,25 @@ export function cubeShape(cube, distortion = 0) {
       .addScaledVector(d.clone().sub(a), random() * TILT_SHARE * distortion);
     return { name, indices, normal: tilted, distance: 0.5 + random() * (1 - TILT_SHARE) * distortion };
   });
-  const vertices = CUBE_LOCAL_VERTICES.map((_, index) => {
-    const corner = meetingPoint(planes.filter(({ indices }) => indices.includes(index)));
-    return corner.multiplyScalar(edge).applyQuaternion(mesh.quaternion).add(mesh.position);
-  });
-  return { vertices, normals: Object.fromEntries(planes.map(({ name, normal }) => [name, toWorldNormal(normal)])) };
+  return {
+    corners: CUBE_LOCAL_VERTICES.map((_, index) => (
+      meetingPoint(planes.filter(({ indices }) => indices.includes(index))).multiplyScalar(edge)
+    )),
+    normals: Object.fromEntries(planes.map(({ name, normal }) => [name, normal.normalize()])),
+  };
+}
+
+function toWorld(points, { mesh }) {
+  return points.map((point) => point.clone().applyQuaternion(mesh.quaternion).add(mesh.position));
+}
+
+export function cubeWorldVertices(cube) {
+  return toWorld(cube.shape.corners, cube);
+}
+
+// Where the corners would be without distortion.
+export function perfectWorldVertices(cube) {
+  return toWorld(createCubeShape(cube.edge, 0).corners, cube);
 }
 
 // The point that lies on all three planes.
@@ -76,10 +83,10 @@ function meetingPoint([p, q, r]) {
     .divideScalar(p.normal.dot(q.normal.clone().cross(r.normal)));
 }
 
-// Random numbers from -1 to 1 that depend only on a place, so they follow from the pile
-// without changing any other random numbers.
-function createPlaceRandom({ x, y, z }) {
-  let state = [x, y, z].reduce((bits, value) => Math.imul(bits ^ Math.round(value * 1e6), 2654435761) ^ (bits >>> 13), 1);
+// Random numbers from -1 to 1 that depend only on the given values, so that shapes follow
+// from the hash without changing the random numbers of the start positions.
+function createShapeRandom(values) {
+  let state = values.reduce((bits, value) => Math.imul(bits ^ Math.round(value * 1e6), 2654435761) ^ (bits >>> 13), 1);
   return () => {
     state = (state + 0x6d2b79f5) | 0;
     let bits = Math.imul(state ^ (state >>> 15), state | 1);

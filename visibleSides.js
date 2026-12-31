@@ -5,7 +5,7 @@ import * as THREE from "./vendor/three/three.module.js";
 import { clipPolygons, multiPolygonToScreenPolygons, pcRingToScreenPoints, pointsToPcPolygon, sanitizeScreenPolygon } from "./clipping.js";
 import { clamp01 } from "./drawingUtils.js";
 import { polygonArea, polygonBounds } from "./polygon.js";
-import { CUBE_FACE_DEFS, cubeShape, projectWorldToSvg } from "./sceneGeometry.js";
+import { CUBE_FACE_DEFS, cubeWorldVertices, perfectWorldVertices, projectWorldToSvg } from "./sceneGeometry.js";
 
 function averagePoint(points) {
   const result = new THREE.Vector3();
@@ -19,37 +19,36 @@ function averagePoint(points) {
 const MIN_OVERLAP_PX = 0.01;
 
 // All visible cube sides, in drawing order: a side comes after every side that it
-// covers. `clippedScreenPolygons` are the parts that no other side covers. With a
-// `distortion` (see cubeShape), `ideal` holds the corners and the normal that the side
-// has on the perfect cube; brightness and hatching follow these.
-export function findVisibleSides(scene, width, height, distortion = 0) {
-  const sides = collectSidesFacingCamera(scene, width, height, distortion);
+// covers. `clippedScreenPolygons` are the parts that no other side covers. `perfectPoints` are
+// the corners that the side has on a cube without distortion; the hatching keeps to them.
+export function findVisibleSides(scene, width, height) {
+  const sides = collectSidesFacingCamera(scene, width, height);
   const coveredBy = findCoveringSides(sides, scene.camera, width, height);
   return orderFromBackToFront(sides, coveredBy).flatMap((side) => {
     const covers = coveredBy.get(side).map(({ screenPoints }) => pointsToPcPolygon(screenPoints));
     const outline = pointsToPcPolygon(side.screenPoints);
     const clippedScreenPolygons = multiPolygonToScreenPolygons(covers.length > 0 ? clipPolygons("difference", outline, ...covers) : outline);
     return clippedScreenPolygons.length > 0
-      ? [{ ...side, brightness: sideBrightness(side.ideal, scene.lights.key), clippedScreenPolygons }]
+      ? [{ ...side, brightness: sideBrightness(side, scene.lights.key), clippedScreenPolygons }]
       : [];
   });
 }
 
-function collectSidesFacingCamera({ cubes, camera }, width, height, distortion) {
+function collectSidesFacingCamera({ cubes, camera }, width, height) {
   return cubes.flatMap((cube, cubeIndex) => {
-    const shape = cubeShape(cube, distortion);
-    const idealShape = distortion === 0 ? shape : cubeShape(cube);
+    const vertices = cubeWorldVertices(cube);
+    const perfectVertices = perfectWorldVertices(cube);
     return CUBE_FACE_DEFS.flatMap(({ name, indices }) => {
-      const worldPoints = indices.map((index) => shape.vertices[index]);
-      const ideal = { worldPoints: indices.map((index) => idealShape.vertices[index]), worldNormal: idealShape.normals[name] };
+      const worldPoints = indices.map((index) => vertices[index]);
+      const perfectPoints = indices.map((index) => perfectVertices[index]);
       const center = averagePoint(worldPoints);
-      const worldNormal = shape.normals[name];
+      const worldNormal = cube.shape.normals[name].clone().applyQuaternion(cube.mesh.quaternion).normalize();
       if (worldNormal.dot(camera.position.clone().sub(center)) <= 0) {
         return [];
       }
       const screenPoints = sanitizeScreenPolygon(worldPoints.map((point) => projectWorldToSvg(point, camera, width, height)));
       return screenPoints
-        ? [{ cubeIndex, faceName: name, worldPoints, center, worldNormal, ideal, screenPoints, depth: center.distanceToSquared(camera.position) }]
+        ? [{ cubeIndex, faceName: name, worldPoints, center, worldNormal, perfectPoints, screenPoints, depth: center.distanceToSquared(camera.position) }]
         : [];
     });
   });

@@ -93,16 +93,16 @@ The hatching is one of the looks in `INK_LOOKS` (`inkRules.js`); `STANDARD_LOOK`
 | `open` | `gradient` with the lightest sides almost empty, held by a stronger outline (`inkOpen`, `inkOutline`) |
 | `blue`, `rust` | `gradient` with a second ink under the black strokes of the shadows (`inkSecond`, `inkSecondColor`) |
 | `hand-open` | `hand` and `open` together |
-| `hand-open-blue` (standard) | `hand`, `open` and `blue` together |
-| `layers` | the standard with tones built from thin layers at narrow angles, like in an etching (`inkAngle`, and `cross` and `layers` in `inkLevels`) |
-| `layers-distorted` | `layers` with slightly distorted cubes (`inkSkew`) |
-| `focus` | the standard with a focal point: fine strokes and strong contrast there, looser and more open strokes further out (`inkFocus`) |
+| `hand-open-blue` | `hand`, `open` and `blue` together |
+| `layers` | `hand-open-blue` with tones built from thin layers at narrow angles, like in an etching (`inkAngle`, and `cross` and `layers` in `inkLevels`) |
+| `layers-distorted` (standard) | `layers` with distorted cubes (`inkSkew`) |
+| `focus` | `hand-open-blue` with a focal point: fine strokes and strong contrast there, looser and more open strokes further out (`inkFocus`) |
 | `layers-focus` | `layers` and `focus` together |
 | `classic` | the earlier hatching of `hatching.js`, with flat dark shadows |
 
 - The strokes of a side run parallel to one of its edges, in perspective (`surfaces.js`). The visible sides of a cube always have three different directions.
 - Only the darkest level has a crossing layer (`cross`), and `dashes` has none at all. In `layers`, the levels 2 to 4 have one and the darkest two; each further layer covers less of the light end of a side.
-- `inkSkew` shifts and tilts the sides of every cube a little (`cubeShape` in `sceneGeometry.js`), so that the corners move and the edges stay straight. Shadows follow the new shape. Brightness, direction and distance of the strokes stay those of the perfect cube, and strokes end at the new edges. The shape of a cube depends only on where it lies. The physics and the falling cubes stay perfect cubes.
+- `inkSkew` shifts and tilts the sides of every cube a little (`createCubeShape` in `sceneGeometry.js`), so that the corners move and the edges stay straight. Physics, 3D view, light and shadows all use this shape, so another value gives another pile. The shapes follow from the hash. Only the direction and the distance of the strokes keep to a perfect cube, and the strokes end at the real edges.
 - The focal point (`focus.js`) is the cube that shows large sides with strong contrast near the middle of the picture. It depends only on the pile, so every hash has its own.
 - The gradient follows the key light: sides in the light get darker away from it, sides in the shade get darker towards it. So a light and a dark side contrast most at the edge they share.
 - Drop shadows are strokes, too. On the floor they lead away from the light, and they get thinner with the distance from their start. On a cube they cross the strokes of the side.

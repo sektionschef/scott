@@ -62,8 +62,6 @@ let ink = readInkParams(params);
 let lookName = readLookName(params);
 let shadowStyle = ["dark", "strokes"].includes(params.get("shadowStyle")) ? params.get("shadowStyle") : defaultShadowStyle();
 let comparing = false;
-// The drawing of the pile and the rest of its look, taken from the collector view.
-let pile = null;
 
 function defaultShadowStyle() {
   return ink ? "strokes" : "dark";
@@ -256,75 +254,78 @@ function showTones(darkness) {
 // -------------------------------------------------------------------------- pile
 
 let zoom = "fit";
-let pileLoadCount = 0;
 let pileMs = 0;
 let lastChangeAt = 0;
+// The computed piles of the present hash by the distortion of their cubes, because cubes
+// of another shape fall into another pile.
+const piles = new Map();
 
-// The collector view computes the pile. Afterwards, its page only answers when the cubes
-// get another distortion; the drawing is redrawn here.
-// The page that computed `pile`. It stays until the next pile is ready.
-let pileFrame = null;
+const shownDistortion = () => shownLook().ink?.inkSkew || 0;
 
-async function loadPile() {
-  pileLoadCount += 1;
-  const count = pileLoadCount;
-  byId("pileStatus").textContent = "Computing the pile.";
+// The collector view computes the pile. Its page is needed only for that; afterwards
+// the drawing is redrawn here. Resolves with null if another pile is wanted meanwhile.
+async function computePile(distortion) {
+  const hash = params.get("hash");
+  const isWanted = () => params.get("hash") === hash && shownDistortion() === distortion;
   const frame = document.createElement("iframe");
   frame.style.cssText = "position:fixed;left:-2000px;top:0;width:800px;height:450px;border:0;visibility:hidden;";
   const query = new URLSearchParams(params);
   query.set("liveView", "0");
+  query.set("look", comparing ? STANDARD_LOOK : lookName);
+  query.set("inkSkew", String(distortion));
   frame.src = `./index.html?${query}`;
   document.body.appendChild(frame);
   try {
     const giveUpAt = performance.now() + LOAD_TIMEOUT_MS;
     while (!frame.contentWindow?.lastCamogliSvgMarkup) {
-      if (count !== pileLoadCount) {
-        return;
+      if (!isWanted()) {
+        return null;
       }
       if (performance.now() > giveUpAt) {
         throw new Error("no drawing after 30 seconds. Try another pile.");
       }
       await new Promise((resolve) => window.setTimeout(resolve, 50));
     }
-    if (count !== pileLoadCount) {
-      return;
-    }
-    pile = { look: frame.contentWindow.lastCamogliLook, capture: frame.contentWindow.captureCamogliDrawing, distortion: null, drawing: null };
-    pileFrame?.remove();
-    pileFrame = frame;
-    byId("pileStatus").textContent = "Click into the picture to look closer.";
-    redrawPile();
-  } catch (error) {
-    byId("pileStatus").textContent = `The pile could not be computed: ${error.message}`;
-  } finally {
-    if (frame !== pileFrame) {
-      frame.remove();
-    }
-  }
-}
-
-function buildPileSvg() {
-  const look = { ...pile.look, ...shownLook() };
-  const distortion = look.ink?.inkSkew || 0;
-  if (pile.distortion !== distortion) {
-    const { width, height, faces, shadows } = pile.capture(distortion);
+    const { lastCamogliDrawing: drawing, lastCamogliLook: look } = frame.contentWindow;
     // Areas of the frame would use the random numbers of the frame, so they are
     // built again with the class of this page.
     const rebuild = (area) => new Area(JSON.parse(JSON.stringify(area)));
-    pile.drawing = { width, height, faces: faces.map(rebuild), shadows: shadows.map(rebuild) };
-    pile.distortion = distortion;
+    const pile = {
+      look,
+      drawing: { width: drawing.width, height: drawing.height, faces: drawing.faces.map(rebuild), shadows: drawing.shadows.map(rebuild) },
+    };
+    return isWanted() ? pile : null;
+  } finally {
+    frame.remove();
   }
-  return new Artwork(look).toSvg(pile.drawing);
+}
+
+function buildPileSvg({ look, drawing }) {
+  return new Artwork({ ...look, ...shownLook() }).toSvg(drawing);
 }
 
 async function drawPile() {
-  if (!pile) {
-    return;
+  const distortion = shownDistortion();
+  if (!piles.has(distortion)) {
+    byId("pileStatus").textContent = "Computing the pile.";
+    try {
+      const computed = await computePile(distortion);
+      if (!computed) {
+        // The change that made it useless has asked for a redraw.
+        return;
+      }
+      piles.set(distortion, computed);
+    } catch (error) {
+      byId("pileStatus").textContent = `The pile could not be computed: ${error.message}`;
+      return;
+    }
+    byId("pileStatus").textContent = "Click into the picture to look closer.";
   }
+  const pile = piles.get(distortion);
   const startedAt = performance.now();
-  const image = await loadSvgImage(buildPileSvg());
+  const image = await loadSvgImage(buildPileSvg(pile));
   image.alt = "The pile with the current values";
-  setPileWidth(image);
+  setPileWidth(image, pile.drawing.width);
   byId("pileView").replaceChildren(image);
   // Two frames later the picture has been painted.
   await new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
@@ -337,8 +338,8 @@ async function waitForRest() {
   }
 }
 
-function setPileWidth(image) {
-  image.style.width = zoom === "fit" ? "100%" : `${pile.drawing.width * Number(zoom)}px`;
+function setPileWidth(image, width = image.naturalWidth) {
+  image.style.width = zoom === "fit" ? "100%" : `${width * Number(zoom)}px`;
 }
 
 // `focus` is the point that moves to the middle, as shares of width and height.
@@ -680,8 +681,9 @@ async function copyText(text, message) {
 function openHash(hash) {
   params.set("hash", hash);
   byId("hashInput").value = hash;
+  piles.clear();
   updateAddress();
-  loadPile();
+  redrawPile();
 }
 
 buildControls();
@@ -746,8 +748,9 @@ byId("randomHash").addEventListener("click", () => {
   openHash(`0x${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`);
 });
 
-redrawAll();
+redrawStrokes();
+redrawLevels();
 openHash(params.get("hash"));
 
 // For checks: the pile as it is shown, to compare it with the collector view.
-window.strokeStudioPileSvg = () => (pile ? buildPileSvg() : null);
+window.strokeStudioPileSvg = () => (piles.has(shownDistortion()) ? buildPileSvg(piles.get(shownDistortion())) : null);

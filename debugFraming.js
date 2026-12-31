@@ -9,11 +9,13 @@
 
 import { Artwork, FRAME_WIDTH_PX } from "./artwork.js";
 import { FRAMINGS, STANDARD_FRAMING } from "./framing.js";
+import { createInkValues, STANDARD_LOOK } from "./inkRules.js";
 import { Scene, START_VIEW } from "./scene.js";
 
 const WIDTH = 1600;
 const HEIGHT = 900;
 const CUBE_COUNT = 30;
+const STANDARD_SKEW = createInkValues(STANDARD_LOOK)?.inkSkew;
 const OLD_VIEW = "old view";
 // Half the width of the box that catches the cubes, and more than a pile is high.
 const BOX_LIMIT = { side: 2.6, height: 10 };
@@ -28,7 +30,7 @@ async function testHash(index) {
 }
 
 function settlePile(hash) {
-  const scene = new Scene({ cubeCount: CUBE_COUNT, aspect: WIDTH / HEIGHT, random: Seed.createRandom(hash) });
+  const scene = new Scene({ cubeCount: CUBE_COUNT, aspect: WIDTH / HEIGHT, random: Seed.createRandom(hash), distortion: STANDARD_SKEW });
   scene.build();
   let isFinished = false;
   while (!isFinished) {

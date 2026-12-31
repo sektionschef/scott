@@ -124,8 +124,10 @@ function computeCanvasFrame() {
   };
 }
 
+// The values of the ink look, or null for the classic hatching.
+const INK = readInkParams(searchParams);
 const CUBE_COUNT = resolveCubeCount();
-const scene = new Scene({ cubeCount: CUBE_COUNT, aspect: CANVAS_ASPECT, random: Seed.rand });
+const scene = new Scene({ cubeCount: CUBE_COUNT, aspect: CANVAS_ASPECT, random: Seed.rand, distortion: INK?.inkSkew });
 
 // The live 3D view shows how the cubes fall. The drawing does not need it, so
 // release mode goes without where it would only cost time or cannot work at all.
@@ -473,9 +475,6 @@ function parseStudioGlobalsFromUrl(search) {
 
   return globals;
 }
-
-// The values of the ink look, or null for the classic hatching.
-const INK = readInkParams(searchParams);
 
 // The standard look plus any URL overrides, as they are when the page loads.
 const DEFAULT_LOOK = {
@@ -2051,12 +2050,10 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
   return { toSvg: () => currentSketchSvg() };
 }
 
-function captureDrawing(distortion = INK?.inkSkew) {
+function captureDrawing() {
   const { width, height } = getExportFrameSize();
-  return scene.capture(width, height, distortion);
+  return scene.capture(width, height);
 }
-// For the stroke studio, which changes the distortion of a finished pile.
-window.captureCamogliDrawing = captureDrawing;
 
 function describeDrawing({ faces, shadows }) {
   return `${faces.length} visible pieces of cube sides and ${shadows.length} drop shadows`;

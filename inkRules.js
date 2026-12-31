@@ -76,7 +76,7 @@ const OPEN_BY_LEVEL = [1, 0.5, 0, 0, 0];
 
 export const CLASSIC_LOOK = "classic";
 // The look of the artwork when the URL names none.
-export const STANDARD_LOOK = "hand-open-blue";
+export const STANDARD_LOOK = "layers-distorted";
 
 export const INK_LOOKS = {
   lines: { title: "Lines", values: LINE_VALUES },
@@ -88,7 +88,7 @@ export const INK_LOOKS = {
   "hand-open": { title: "Hand and empty sides", values: { ...GRADIENT_VALUES, ...HAND, ...HAND_SHADOW, ...OPEN } },
   "hand-open-blue": { title: "Hand, empty sides and blue", values: HAND_OPEN_BLUE },
   layers: { title: "Tones in layers", values: { ...HAND_OPEN_BLUE, ...LAYERS } },
-  "layers-distorted": { title: "Tones in layers, distorted cubes", values: { ...HAND_OPEN_BLUE, ...LAYERS, inkSkew: 0.12 } },
+  "layers-distorted": { title: "Tones in layers, distorted cubes", values: { ...HAND_OPEN_BLUE, ...LAYERS, inkSkew: 0.2 } },
   focus: { title: "Focal point", values: { ...HAND_OPEN_BLUE, ...FOCUS } },
   "layers-focus": { title: "Layers and focal point", values: { ...HAND_OPEN_BLUE, ...LAYERS, ...FOCUS } },
   dashes: {
