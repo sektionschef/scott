@@ -28,6 +28,7 @@ import {
   createInkValues,
   INK_CONTROLS,
   INK_CROSS_LIMITS,
+  INK_LAYER_LIMITS,
   INK_LOOKS,
   INK_SPACING_LIMITS,
   INK_WIDTH_LIMITS,
@@ -61,8 +62,6 @@ let ink = readInkParams(params);
 let lookName = readLookName(params);
 let shadowStyle = ["dark", "strokes"].includes(params.get("shadowStyle")) ? params.get("shadowStyle") : defaultShadowStyle();
 let comparing = false;
-// The drawing of the pile and the rest of its look, taken from the collector view.
-let pile = null;
 
 function defaultShadowStyle() {
   return ink ? "strokes" : "dark";
@@ -225,7 +224,10 @@ function paintLevels(context, image, scale) {
 const measureContext = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
 
 async function drawLevels() {
-  const image = await loadSvgImage(new Artwork(shownLook()).toSvg(levelsDrawing));
+  // The samples show the tones of the levels, so they must not depend on a focal point.
+  const look = shownLook();
+  const ink = look.ink && { ...look.ink, inkFocus: 0 };
+  const image = await loadSvgImage(new Artwork({ ...look, ink }).toSvg(levelsDrawing));
   paintLevels(byId("levelsCanvas").getContext("2d"), image, window.devicePixelRatio || 1);
   // Tones are measured at the resolution of the drawing, like in debugBrightness.html.
   paintLevels(measureContext, image, 1);
@@ -252,65 +254,78 @@ function showTones(darkness) {
 // -------------------------------------------------------------------------- pile
 
 let zoom = "fit";
-let pileLoadCount = 0;
 let pileMs = 0;
 let lastChangeAt = 0;
+// The computed piles of the present hash by the distortion of their cubes, because cubes
+// of another shape fall into another pile.
+const piles = new Map();
+
+const shownDistortion = () => shownLook().ink?.inkSkew || 0;
 
 // The collector view computes the pile. Its page is needed only for that; afterwards
-// the drawing is redrawn here.
-async function loadPile() {
-  pileLoadCount += 1;
-  const count = pileLoadCount;
-  byId("pileStatus").textContent = "Computing the pile.";
+// the drawing is redrawn here. Resolves with null if another pile is wanted meanwhile.
+async function computePile(distortion) {
+  const hash = params.get("hash");
+  const isWanted = () => params.get("hash") === hash && shownDistortion() === distortion;
   const frame = document.createElement("iframe");
   frame.style.cssText = "position:fixed;left:-2000px;top:0;width:800px;height:450px;border:0;visibility:hidden;";
   const query = new URLSearchParams(params);
   query.set("liveView", "0");
+  query.set("look", comparing ? STANDARD_LOOK : lookName);
+  query.set("inkSkew", String(distortion));
   frame.src = `./index.html?${query}`;
   document.body.appendChild(frame);
   try {
     const giveUpAt = performance.now() + LOAD_TIMEOUT_MS;
     while (!frame.contentWindow?.lastCamogliSvgMarkup) {
-      if (count !== pileLoadCount) {
-        return;
+      if (!isWanted()) {
+        return null;
       }
       if (performance.now() > giveUpAt) {
         throw new Error("no drawing after 30 seconds. Try another pile.");
       }
       await new Promise((resolve) => window.setTimeout(resolve, 50));
     }
-    if (count !== pileLoadCount) {
-      return;
-    }
     const { lastCamogliDrawing: drawing, lastCamogliLook: look } = frame.contentWindow;
     // Areas of the frame would use the random numbers of the frame, so they are
     // built again with the class of this page.
     const rebuild = (area) => new Area(JSON.parse(JSON.stringify(area)));
-    pile = {
+    const pile = {
       look,
       drawing: { width: drawing.width, height: drawing.height, faces: drawing.faces.map(rebuild), shadows: drawing.shadows.map(rebuild) },
     };
-    byId("pileStatus").textContent = "Click into the picture to look closer.";
-    redrawPile();
-  } catch (error) {
-    byId("pileStatus").textContent = `The pile could not be computed: ${error.message}`;
+    return isWanted() ? pile : null;
   } finally {
     frame.remove();
   }
 }
 
-function buildPileSvg() {
-  return new Artwork({ ...pile.look, ...shownLook() }).toSvg(pile.drawing);
+function buildPileSvg({ look, drawing }) {
+  return new Artwork({ ...look, ...shownLook() }).toSvg(drawing);
 }
 
 async function drawPile() {
-  if (!pile) {
-    return;
+  const distortion = shownDistortion();
+  if (!piles.has(distortion)) {
+    byId("pileStatus").textContent = "Computing the pile.";
+    try {
+      const computed = await computePile(distortion);
+      if (!computed) {
+        // The change that made it useless has asked for a redraw.
+        return;
+      }
+      piles.set(distortion, computed);
+    } catch (error) {
+      byId("pileStatus").textContent = `The pile could not be computed: ${error.message}`;
+      return;
+    }
+    byId("pileStatus").textContent = "Click into the picture to look closer.";
   }
+  const pile = piles.get(distortion);
   const startedAt = performance.now();
-  const image = await loadSvgImage(buildPileSvg());
+  const image = await loadSvgImage(buildPileSvg(pile));
   image.alt = "The pile with the current values";
-  setPileWidth(image);
+  setPileWidth(image, pile.drawing.width);
   byId("pileView").replaceChildren(image);
   // Two frames later the picture has been painted.
   await new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
@@ -323,8 +338,8 @@ async function waitForRest() {
   }
 }
 
-function setPileWidth(image) {
-  image.style.width = zoom === "fit" ? "100%" : `${pile.drawing.width * Number(zoom)}px`;
+function setPileWidth(image, width = image.naturalWidth) {
+  image.style.width = zoom === "fit" ? "100%" : `${width * Number(zoom)}px`;
 }
 
 // `focus` is the point that moves to the middle, as shares of width and height.
@@ -574,17 +589,19 @@ function buildInkControls() {
 // Fields for the strokes of one level, or of the drop shadow. `rowOf` finds them in the
 // values of a look.
 function addInkRow(column, rowOf, hasOutline) {
-  const fields = [["Width", "width", INK_WIDTH_LIMITS], ["Spacing", "spacing", INK_SPACING_LIMITS], ["Crossing", "cross", INK_CROSS_LIMITS]];
+  const fields = [["Width", "width", INK_WIDTH_LIMITS], ["Spacing", "spacing", INK_SPACING_LIMITS], ["Crossing", "cross", INK_CROSS_LIMITS], ["Layers", "layers", INK_LAYER_LIMITS, 1]];
   const part = document.createElement("div");
   part.className = "ink-only";
-  part.innerHTML = fields.map(([label, , { min, max }]) => (
-    `<label>${label} <input type="number" min="${min}" max="${max}" step="0.1" /></label>`
+  part.innerHTML = fields.map(([label, , { min, max }, step = 0.1]) => (
+    `<label>${label} <input type="number" min="${min}" max="${max}" step="${step}" /></label>`
   )).join("") + (hasOutline ? `<label>Outline <input type="checkbox" /></label>` : "");
   part.querySelectorAll('input[type="number"]').forEach((input, index) => {
-    const [, key, { min, max }] = fields[index];
+    const [, key, { min, max }, step] = fields[index];
+    // Looks without layers of their own leave the number out.
+    const read = () => rowOf(shownInk())[key] ?? min;
     input.addEventListener("input", () => {
       const value = Number(input.value);
-      if (input.value !== "" && value >= min && value <= max) {
+      if (input.value !== "" && value >= min && value <= max && (step !== 1 || Number.isInteger(value))) {
         rowOf(ink)[key] = value;
         onChange();
       }
@@ -593,8 +610,8 @@ function addInkRow(column, rowOf, hasOutline) {
     input.addEventListener("change", refreshControls);
     refreshers.push(() => {
       // While typing, "2." must not turn into "2".
-      if (Number(input.value) !== rowOf(shownInk())[key] || input.value === "") {
-        input.value = rowOf(shownInk())[key];
+      if (Number(input.value) !== read() || input.value === "") {
+        input.value = read();
       }
     });
   });
@@ -664,8 +681,9 @@ async function copyText(text, message) {
 function openHash(hash) {
   params.set("hash", hash);
   byId("hashInput").value = hash;
+  piles.clear();
   updateAddress();
-  loadPile();
+  redrawPile();
 }
 
 buildControls();
@@ -730,8 +748,9 @@ byId("randomHash").addEventListener("click", () => {
   openHash(`0x${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`);
 });
 
-redrawAll();
+redrawStrokes();
+redrawLevels();
 openHash(params.get("hash"));
 
 // For checks: the pile as it is shown, to compare it with the collector view.
-window.strokeStudioPileSvg = () => (pile ? buildPileSvg() : null);
+window.strokeStudioPileSvg = () => (piles.has(shownDistortion()) ? buildPileSvg(piles.get(shownDistortion())) : null);

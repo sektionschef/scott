@@ -5,7 +5,7 @@ import * as THREE from "./vendor/three/three.module.js";
 import { clipPolygons, multiPolygonToScreenPolygons, pcRingToScreenPoints, pointsToPcPolygon, sanitizeScreenPolygon } from "./clipping.js";
 import { clamp01 } from "./drawingUtils.js";
 import { polygonArea, polygonBounds } from "./polygon.js";
-import { CUBE_FACE_DEFS, cubeWorldVertices, projectWorldToSvg } from "./sceneGeometry.js";
+import { CUBE_FACE_DEFS, cubeWorldVertices, perfectWorldVertices, projectWorldToSvg } from "./sceneGeometry.js";
 
 function averagePoint(points) {
   const result = new THREE.Vector3();
@@ -19,7 +19,8 @@ function averagePoint(points) {
 const MIN_OVERLAP_PX = 0.01;
 
 // All visible cube sides, in drawing order: a side comes after every side that it
-// covers. `clippedScreenPolygons` are the parts that no other side covers.
+// covers. `clippedScreenPolygons` are the parts that no other side covers. `perfectPoints` are
+// the corners that the side has on a cube without distortion; the hatching keeps to them.
 export function findVisibleSides(scene, width, height) {
   const sides = collectSidesFacingCamera(scene, width, height);
   const coveredBy = findCoveringSides(sides, scene.camera, width, height);
@@ -36,16 +37,18 @@ export function findVisibleSides(scene, width, height) {
 function collectSidesFacingCamera({ cubes, camera }, width, height) {
   return cubes.flatMap((cube, cubeIndex) => {
     const vertices = cubeWorldVertices(cube);
-    return CUBE_FACE_DEFS.flatMap(({ name, indices, normal }) => {
+    const perfectVertices = perfectWorldVertices(cube);
+    return CUBE_FACE_DEFS.flatMap(({ name, indices }) => {
       const worldPoints = indices.map((index) => vertices[index]);
+      const perfectPoints = indices.map((index) => perfectVertices[index]);
       const center = averagePoint(worldPoints);
-      const worldNormal = normal.clone().applyQuaternion(cube.mesh.quaternion).normalize();
+      const worldNormal = cube.shape.normals[name].clone().applyQuaternion(cube.mesh.quaternion).normalize();
       if (worldNormal.dot(camera.position.clone().sub(center)) <= 0) {
         return [];
       }
       const screenPoints = sanitizeScreenPolygon(worldPoints.map((point) => projectWorldToSvg(point, camera, width, height)));
       return screenPoints
-        ? [{ cubeIndex, faceName: name, worldPoints, center, worldNormal, screenPoints, depth: center.distanceToSquared(camera.position) }]
+        ? [{ cubeIndex, faceName: name, worldPoints, center, worldNormal, perfectPoints, screenPoints, depth: center.distanceToSquared(camera.position) }]
         : [];
     });
   });

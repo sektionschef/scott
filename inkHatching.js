@@ -23,12 +23,18 @@ const PALEST_LOSS = 0.7;
 // side, and the thickness of their ends.
 const OPEN_RAGGEDNESS = 0.24;
 const OPEN_END_SCALE = 0.3;
+// The layers of a dark tone cover less and less of a side: the light share that the first
+// one leaves out, and how much more every further one does.
+const LAYER_OPEN = { first: 0.15, step: 0.3 };
 
 // Settings:
 // - width, spacing: thickness and distance of the strokes in pixels, in the middle of
 //   the surface. Both shrink together with the distance from the camera, so the tone
 //   stays the same.
-// - cross: thickness of a second layer that crosses the first one, 0 for none
+// - cross: thickness of further layers that cross the first one, 0 for none
+// - angle: angle between the layers in degrees, measured on the surface. At 0, there is one
+//   further layer, at a right angle, and it covers the whole area.
+// - layers: number of further layers if there is an angle
 // - variation: how much thickness and place of single strokes differ, 0 to 1
 // - gradient: how much the strokes get thicker towards the dark end of the surface, 0 to 1
 // - fade: how much they get thinner from their start on, 0 to 1
@@ -49,17 +55,26 @@ export class InkHatching {
   }
 
   toSvg() {
-    const { corners: [a, b, c, d], shade } = this.surface;
+    const { corners: [a, b, c, d], shade, margin } = this.surface;
     const { cross, outline } = this.settings;
     const { second, color, spacing, toneVariation } = this.settings;
-    const crossed = [a, d, c, b];
+    const angle = (this.settings.angle * Math.PI) / 180;
+    const crossed = createLines([a, d, c, b], shade && { along: shade.across, across: shade.along }, margin);
+    const turned = (turns) => createTurnedLines(this.surface, turns * angle);
     let svg = "";
     if (second) {
-      svg += buildPaths(this.buildLayer(crossed, null, second.coverage * spacing), second.color, toneVariation);
+      svg += buildPaths(this.buildLayer(angle ? turned(-1) : crossed, second.coverage * spacing, 0), second.color, toneVariation);
     }
-    const layers = [this.buildLayer([a, b, c, d], shade, this.settings.width)];
-    if (cross > 0) {
-      layers.push(this.buildLayer(crossed, shade && { along: shade.across, across: shade.along }, cross));
+    const layers = [this.buildLayer(createLines([a, b, c, d], shade, margin), this.settings.width)];
+    if (cross > 0 && !angle) {
+      layers.push(this.buildLayer(crossed, cross));
+    }
+    if (cross > 0 && angle) {
+      for (let layer = 0; layer < this.settings.layers; layer += 1) {
+        // To one side, to the other one, then twice as far.
+        const turns = Math.ceil((layer + 1) / 2) * (layer % 2 ? -1 : 1);
+        layers.push(this.buildLayer(turned(turns), cross, shade ? LAYER_OPEN.first + layer * LAYER_OPEN.step : 0));
+      }
     }
     if (outline > 0) {
       layers.push([this.buildOutline(outline)]);
@@ -67,33 +82,33 @@ export class InkHatching {
     return svg + layers.map((layer) => buildPaths(layer, color, toneVariation)).join("");
   }
 
-  // All strokes of the thickness `width` parallel to the line from corner 0 to corner 1:
-  // the path data for every tone of the ink, from full to pale.
-  buildLayer(corners, shade, width) {
-    const { spacing, variation, toneVariation, open = 0 } = this.settings;
-    const place = createPerspective(corners);
-    const count = Math.max(1, Math.round(meanDistance(corners) / spacing));
+  // A stroke of the thickness `width` on each of the lines, with the share `open` left empty
+  // at the light end: the path data for every tone of the ink, from full to pale.
+  buildLayer({ size, shade, lineAt }, width, open = this.settings.open || 0) {
+    const { spacing, variation, toneVariation } = this.settings;
+    const count = Math.max(1, Math.round(size / spacing));
     const paths = Array(toneVariation > 0 ? INK_TONES : 1).fill("");
     // The thinner the strokes, the more room they have to miss their place.
     const room = 0.5 * variation * Math.max(0, 1 - width / spacing);
     for (let line = 0; line < count; line += 1) {
       const across = (line + 0.5 + (Math.random() * 2 - 1) * room) / count;
       const coverage = (width / spacing) * (1 + (Math.random() * 2 - 1) * variation);
-      const from = place(0, across);
-      const to = place(1, across);
+      const { pointAt, placeAt } = lineAt(across);
+      const from = pointAt(0);
+      const to = pointAt(1);
       const direction = normalize({ x: to.x - from.x, y: to.y - from.y });
       const normal = { x: -direction.y, y: direction.x };
       const length = Math.hypot(to.x - from.x, to.y - from.y);
       const isAt = (point) => ((point.x - from.x) * direction.x + (point.y - from.y) * direction.y) / length;
       // Distance to the next line, so that thickness follows the perspective.
       const distanceAt = (share) => {
-        const here = place(share, across - 0.5 / count);
-        const next = place(share, across + 0.5 / count);
+        const here = pointAt(share, -0.5 / count);
+        const next = pointAt(share, 0.5 / count);
         return Math.abs((next.x - here.x) * normal.x + (next.y - here.y) * normal.y);
       };
       const distances = [distanceAt(0), distanceAt(1)];
       const spans = sweepLineInsideRings(this.rings, normal, from.x * normal.x + from.y * normal.y, direction);
-      const darknessAt = (point) => darkEndShare(shade, isAt(point), across);
+      const darknessAt = (point) => darkEndShare(shade, ...placeAt(isAt(point)));
       // At 1, the border lies beyond the dark end, so nothing is drawn.
       const border = open > 0 ? open + (Math.random() - (1 - open)) * OPEN_RAGGEDNESS : 0;
       for (const span of spans) {
@@ -105,7 +120,7 @@ export class InkHatching {
         const widthAt = (point) => {
           const share = isAt(point);
           const distance = distances[0] + (distances[1] - distances[0]) * share;
-          const tone = this.gradientAt(shade, share, across) * this.fadeAt(Math.hypot(point.x - start.x, point.y - start.y));
+          const tone = this.gradientAt(shade, ...placeAt(share)) * this.fadeAt(Math.hypot(point.x - start.x, point.y - start.y));
           const isCutEnd = (point === start && start !== span.start) || (point === end && end !== span.end);
           return Math.min(coverage * tone, 1 - MIN_GAP_SHARE) * distance * (isCutEnd ? OPEN_END_SCALE : 1);
         };
@@ -195,6 +210,70 @@ function cutAtBorder({ start, end }, darknessAt, border) {
   const share = (border - first) / (last - first);
   const cut = { x: start.x + (end.x - start.x) * share, y: start.y + (end.y - start.y) * share };
   return first < border ? { start: cut, end } : { start, end: cut };
+}
+
+// The lines that a layer of strokes lies on:
+// - size: mean distance between the first and the last line, in pixels
+// - shade: see surfaces.js
+// - lineAt(across): the line at this share of the way from the first to the last one.
+//   Its pointAt(share, shift) is a point on it, or on a line that is shifted by a share of
+//   the way, and placeAt(share) is that point as [along, across] of `shade`.
+//
+// Here, they are parallel to the line from corner 0 to corner 1.
+function createLines(corners, shade, margin = 0) {
+  const place = createPerspective(corners);
+  const widening = 1 + 2 * margin;
+  return {
+    size: meanDistance(corners) * widening,
+    shade,
+    lineAt: (share) => {
+      const across = share * widening - margin;
+      return {
+        pointAt: (along, shift = 0) => place(along, across + shift * widening),
+        placeAt: (along) => [along, across],
+      };
+    },
+  };
+}
+
+// The same, turned by an angle on the surface. Lines end at the borders of the surface
+// and its margin, because the perspective is not valid far outside.
+function createTurnedLines({ corners, shade, aspect = 1, margin = 0 }, angle) {
+  const place = createPerspective(corners);
+  const direction = { x: Math.cos(angle), y: Math.sin(angle) };
+  const normal = { x: -direction.y, y: direction.x };
+  // Half the way from the first to the last line, on a surface that is 1 long and `aspect` wide.
+  const half = 0.5 + margin;
+  const reach = (Math.abs(normal.x) + Math.abs(normal.y) * aspect) * half;
+  const pointOnLine = (offset, distance) => [
+    0.5 + normal.x * offset + direction.x * distance,
+    0.5 + (normal.y * offset + direction.y * distance) / aspect,
+  ];
+  // Distances at which the line at `offset` enters and leaves the surface.
+  const findEnds = (offset) => {
+    const alongRange = [-half, half].map((border) => (border - normal.x * offset) / direction.x);
+    const acrossRange = [-half, half].map((border) => (border * aspect - normal.y * offset) / direction.y);
+    return [
+      Math.max(Math.min(...alongRange), Math.min(...acrossRange)),
+      Math.min(Math.max(...alongRange), Math.max(...acrossRange)),
+    ];
+  };
+  const lineAt = (across) => {
+    const offset = (2 * across - 1) * reach;
+    const [start, end] = findEnds(offset);
+    const at = (share, shift = 0) => pointOnLine(offset + 2 * reach * shift, start + (end - start) * share);
+    return { pointAt: (share, shift) => place(...at(share, shift)), placeAt: (share) => at(share) };
+  };
+  return { size: measureAcross(lineAt), shade, lineAt };
+}
+
+// Distance between the first and the last line, from the distance of two lines in the middle.
+function measureAcross(lineAt) {
+  const { pointAt } = lineAt(0.5);
+  const step = 0.05;
+  const [from, to, before, after] = [pointAt(0), pointAt(1), pointAt(0.5, -step), pointAt(0.5, step)];
+  const direction = normalize({ x: to.x - from.x, y: to.y - from.y });
+  return Math.abs((after.y - before.y) * direction.x - (after.x - before.x) * direction.y) / (2 * step);
 }
 
 // Mean distance between the two edges that the strokes run parallel to.

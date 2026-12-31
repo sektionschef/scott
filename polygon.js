@@ -1,7 +1,7 @@
 // Plane geometry of polygons, given as lists of { x, y }: size, main direction,
 // and the lines that sweep across them for hatching.
 
-function polygonCentroid(points) {
+export function polygonCentroid(points) {
   let x = 0;
   let y = 0;
   for (const point of points) {

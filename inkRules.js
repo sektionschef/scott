@@ -5,7 +5,8 @@
 import { clamp01, sanitizeSvgColor } from "./drawingUtils.js";
 
 // Widths and spacings are in pixels. `cross` is the width of a crossing layer, 0 for none;
-// `outline` marks the levels with an outline.
+// `outline` marks the levels with an outline. `layers` is the number of crossing layers if
+// `inkAngle` is set, 1 without it.
 const LINE_LEVELS = [
   { width: 0.7, spacing: 14, cross: 0, outline: true },
   { width: 1, spacing: 6, cross: 0, outline: true },
@@ -29,6 +30,9 @@ const LINE_VALUES = {
   inkTone: 0,
   inkOpen: 0,
   inkSecond: 0,
+  inkAngle: 0,
+  inkFocus: 0,
+  inkSkew: 0,
   inkSecondColor: "#34597ae6",
   levels: LINE_LEVELS,
   shadow: { width: 3, spacing: 3.2, cross: 0 },
@@ -43,6 +47,28 @@ const OPEN = { inkOpen: 0.85, inkOutline: 1.5 };
 const SECOND_INK = { inkSecond: 0.8, shadow: { width: 2.4, spacing: 3.2, cross: 0 } };
 const BLUE = { ...SECOND_INK, inkSecondColor: "#34597ae6" };
 const RUST = { ...SECOND_INK, inkSecondColor: "#8a4326e6" };
+const HAND_OPEN_BLUE = { ...GRADIENT_VALUES, ...HAND, ...OPEN, ...BLUE };
+// Tones from several thin layers at narrow angles, like in an etching. The lightest sides
+// stay nearly empty.
+const LAYERS = {
+  inkAngle: 28,
+  levels: [
+    LINE_LEVELS[0],
+    { width: 0.8, spacing: 6, cross: 0.6, outline: true, layers: 1 },
+    { width: 1.2, spacing: 5, cross: 0.9, outline: false, layers: 1 },
+    { width: 2, spacing: 5, cross: 1.3, outline: false, layers: 1 },
+    { width: 2.3, spacing: 5, cross: 1.6, outline: false, layers: 2 },
+  ],
+  shadow: { width: 2.1, spacing: 3.6, cross: 1.3, layers: 1 },
+};
+const FOCUS = { inkFocus: 0.8 };
+// What `inkFocus` changes at its largest value, in the focus and far away from it: factors
+// for the distance of the strokes, the tone, the outline and the unsteadiness of the hand,
+// and the share of a side that stays empty at least.
+const FOCUS_CHANGE = {
+  near: { spacing: 0.65, tone: 1.12, outline: 1.3, hand: 0.6, open: 0 },
+  far: { spacing: 1.7, tone: 0.78, outline: 0.7, hand: 1.6, open: 0.3 },
+};
 // Pale strokes would make a shadow lighter than a dark side, so they differ less there.
 const SHADOW_TONE_SHARE = 0.5;
 // How strongly `inkOpen` acts on every level, from the lightest one on.
@@ -50,7 +76,7 @@ const OPEN_BY_LEVEL = [1, 0.5, 0, 0, 0];
 
 export const CLASSIC_LOOK = "classic";
 // The look of the artwork when the URL names none.
-export const STANDARD_LOOK = "hand-open-blue";
+export const STANDARD_LOOK = "layers-distorted";
 
 export const INK_LOOKS = {
   lines: { title: "Lines", values: LINE_VALUES },
@@ -60,7 +86,11 @@ export const INK_LOOKS = {
   blue: { title: "Second ink, blue", values: { ...GRADIENT_VALUES, ...BLUE } },
   rust: { title: "Second ink, rust", values: { ...GRADIENT_VALUES, ...RUST } },
   "hand-open": { title: "Hand and empty sides", values: { ...GRADIENT_VALUES, ...HAND, ...HAND_SHADOW, ...OPEN } },
-  "hand-open-blue": { title: "Hand, empty sides and blue", values: { ...GRADIENT_VALUES, ...HAND, ...OPEN, ...BLUE } },
+  "hand-open-blue": { title: "Hand, empty sides and blue", values: HAND_OPEN_BLUE },
+  layers: { title: "Tones in layers", values: { ...HAND_OPEN_BLUE, ...LAYERS } },
+  "layers-distorted": { title: "Tones in layers, distorted cubes", values: { ...HAND_OPEN_BLUE, ...LAYERS, inkSkew: 0.2 } },
+  focus: { title: "Focal point", values: { ...HAND_OPEN_BLUE, ...FOCUS } },
+  "layers-focus": { title: "Layers and focal point", values: { ...HAND_OPEN_BLUE, ...LAYERS, ...FOCUS } },
   dashes: {
     title: "Dashes",
     values: {
@@ -93,6 +123,9 @@ export const INK_CONTROLS = [
   { key: "inkTone", label: "Difference in ink", min: 0, max: 1, step: 0.05, digits: 2 },
   { key: "inkOpen", label: "Empty space on light sides", min: 0, max: 1, step: 0.05, digits: 2 },
   { key: "inkSecond", label: "Second ink in the shadows", min: 0, max: 0.95, step: 0.05, digits: 2 },
+  { key: "inkAngle", label: "Angle between layers (degrees), 0 for a right angle", min: 0, max: 60, step: 1, digits: 0 },
+  { key: "inkFocus", label: "Focal point (fine there, loose further out)", min: 0, max: 1, step: 0.05, digits: 2 },
+  { key: "inkSkew", label: "Distortion of the cubes (share of an edge)", min: 0, max: 0.3, step: 0.01, digits: 2 },
   { key: "inkGradient", label: "Gradient within a side", min: 0, max: 0.9, step: 0.05, digits: 2 },
   { key: "inkFade", label: "Shadows fade with distance", min: 0, max: 0.8, step: 0.05, digits: 2 },
   { key: "inkDash", label: "Length of the dashes (px), 0 for whole lines", min: 0, max: 60, step: 1, digits: 0 },
@@ -104,6 +137,7 @@ export const INK_CONTROLS = [
 export const INK_WIDTH_LIMITS = { min: 0.2, max: 12 };
 export const INK_CROSS_LIMITS = { min: 0, max: 12 };
 export const INK_SPACING_LIMITS = { min: 2, max: 40 };
+export const INK_LAYER_LIMITS = { min: 1, max: 4 };
 
 const isWithin = (value, { min, max }) => Number.isFinite(value) && value >= min && value <= max;
 
@@ -112,15 +146,18 @@ export function createInkValues(name) {
   return Object.hasOwn(INK_LOOKS, name) ? structuredClone(INK_LOOKS[name].values) : null;
 }
 
-// Strokes as text: width, spacing, width of the crossing layer, and 1 or 0 for the outline.
-function encodeRow({ width, spacing, cross, outline }) {
-  return [width, spacing, cross, Number(Boolean(outline))].join("_");
+// Strokes as text: width, spacing, width of the crossing layers, 1 or 0 for the outline,
+// and the number of crossing layers.
+function encodeRow({ width, spacing, cross, outline, layers = 1 }) {
+  return [width, spacing, cross, Number(Boolean(outline)), layers].join("_");
 }
 
 function decodeRow(text) {
-  const [width, spacing, cross, outline] = text.split("_").map(Number);
+  // Links from before the layers have no fifth number.
+  const [width, spacing, cross, outline, layers = 1] = text.split("_").map(Number);
   return isWithin(width, INK_WIDTH_LIMITS) && isWithin(spacing, INK_SPACING_LIMITS) && isWithin(cross, INK_CROSS_LIMITS)
-    ? { width, spacing, cross, outline: outline === 1 }
+    && Number.isInteger(layers) && isWithin(layers, INK_LAYER_LIMITS)
+    ? { width, spacing, cross, outline: outline === 1, layers }
     : null;
 }
 
@@ -176,11 +213,35 @@ export function inkShadowSettings(values) {
   return { ...inkStrokeSettings(values, values.shadow), second, outline: 0, gradient: 0, toneVariation: values.inkTone * SHADOW_TONE_SHARE };
 }
 
-function inkStrokeSettings(values, { width, spacing, cross }) {
+// The settings of an area with the focal point. `looseness` is 0 in the focus and 1 far away.
+export function focusSettings(settings, focus, looseness) {
+  const change = (key) => {
+    const { near, far } = FOCUS_CHANGE;
+    return near[key] + (far[key] - near[key]) * looseness;
+  };
+  const factor = (key) => 1 + (change(key) - 1) * focus;
+  // Strokes get thicker with their distance, so that this alone keeps the tone.
+  const thickness = factor("spacing") * factor("tone");
+  return {
+    ...settings,
+    spacing: settings.spacing * factor("spacing"),
+    width: settings.width * thickness,
+    cross: settings.cross * thickness,
+    outline: settings.outline * factor("outline"),
+    stray: settings.stray * factor("hand"),
+    variation: Math.min(1, settings.variation * factor("hand")),
+    // Shadows have no light end that could stay empty.
+    open: settings.open === undefined ? undefined : Math.max(settings.open, change("open") * focus),
+  };
+}
+
+function inkStrokeSettings(values, { width, spacing, cross, layers = 1 }) {
   return {
     width: width * values.inkWeight,
     spacing,
     cross: cross * values.inkWeight,
+    layers,
+    angle: values.inkAngle,
     variation: values.inkVariation,
     gradient: values.inkGradient,
     fade: clamp01(values.inkFade),

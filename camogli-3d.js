@@ -124,8 +124,10 @@ function computeCanvasFrame() {
   };
 }
 
+// The values of the ink look, or null for the classic hatching.
+const INK = readInkParams(searchParams);
 const CUBE_COUNT = resolveCubeCount();
-const scene = new Scene({ cubeCount: CUBE_COUNT, aspect: CANVAS_ASPECT, random: Seed.rand });
+const scene = new Scene({ cubeCount: CUBE_COUNT, aspect: CANVAS_ASPECT, random: Seed.rand, distortion: INK?.inkSkew });
 
 // The live 3D view shows how the cubes fall. The drawing does not need it, so
 // release mode goes without where it would only cost time or cannot work at all.
@@ -473,9 +475,6 @@ function parseStudioGlobalsFromUrl(search) {
 
   return globals;
 }
-
-// The values of the ink look, or null for the classic hatching.
-const INK = readInkParams(searchParams);
 
 // The standard look plus any URL overrides, as they are when the page loads.
 const DEFAULT_LOOK = {
