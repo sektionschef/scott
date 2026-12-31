@@ -32,6 +32,7 @@ const LINE_VALUES = {
   inkSecond: 0,
   inkAngle: 0,
   inkFocus: 0,
+  inkWarp: 0,
   inkSecondColor: "#34597ae6",
   levels: LINE_LEVELS,
   shadow: { width: 3, spacing: 3.2, cross: 0 },
@@ -47,13 +48,14 @@ const SECOND_INK = { inkSecond: 0.8, shadow: { width: 2.4, spacing: 3.2, cross: 
 const BLUE = { ...SECOND_INK, inkSecondColor: "#34597ae6" };
 const RUST = { ...SECOND_INK, inkSecondColor: "#8a4326e6" };
 const HAND_OPEN_BLUE = { ...GRADIENT_VALUES, ...HAND, ...OPEN, ...BLUE };
-// Dark tones from several thin layers at narrow angles, like in an etching.
+// Tones from several thin layers at narrow angles, like in an etching. The lightest sides
+// stay nearly empty.
 const LAYERS = {
   inkAngle: 28,
   levels: [
     LINE_LEVELS[0],
-    LINE_LEVELS[1],
-    LINE_LEVELS[2],
+    { width: 0.8, spacing: 6, cross: 0.6, outline: true, layers: 1 },
+    { width: 1.2, spacing: 5, cross: 0.9, outline: false, layers: 1 },
     { width: 2, spacing: 5, cross: 1.3, outline: false, layers: 1 },
     { width: 2.3, spacing: 5, cross: 1.6, outline: false, layers: 2 },
   ],
@@ -85,7 +87,8 @@ export const INK_LOOKS = {
   rust: { title: "Second ink, rust", values: { ...GRADIENT_VALUES, ...RUST } },
   "hand-open": { title: "Hand and empty sides", values: { ...GRADIENT_VALUES, ...HAND, ...HAND_SHADOW, ...OPEN } },
   "hand-open-blue": { title: "Hand, empty sides and blue", values: HAND_OPEN_BLUE },
-  layers: { title: "Dark tones in layers", values: { ...HAND_OPEN_BLUE, ...LAYERS } },
+  layers: { title: "Tones in layers", values: { ...HAND_OPEN_BLUE, ...LAYERS } },
+  "layers-uneven": { title: "Tones in layers, uneven cubes", values: { ...HAND_OPEN_BLUE, ...LAYERS, inkWarp: 12 } },
   focus: { title: "Focal point", values: { ...HAND_OPEN_BLUE, ...FOCUS } },
   "layers-focus": { title: "Layers and focal point", values: { ...HAND_OPEN_BLUE, ...LAYERS, ...FOCUS } },
   dashes: {
@@ -122,6 +125,7 @@ export const INK_CONTROLS = [
   { key: "inkSecond", label: "Second ink in the shadows", min: 0, max: 0.95, step: 0.05, digits: 2 },
   { key: "inkAngle", label: "Angle between layers (degrees), 0 for a right angle", min: 0, max: 60, step: 1, digits: 0 },
   { key: "inkFocus", label: "Focal point (fine there, loose further out)", min: 0, max: 1, step: 0.05, digits: 2 },
+  { key: "inkWarp", label: "Uneven shape of the cubes (px)", min: 0, max: 24, step: 1, digits: 0 },
   { key: "inkGradient", label: "Gradient within a side", min: 0, max: 0.9, step: 0.05, digits: 2 },
   { key: "inkFade", label: "Shadows fade with distance", min: 0, max: 0.8, step: 0.05, digits: 2 },
   { key: "inkDash", label: "Length of the dashes (px), 0 for whole lines", min: 0, max: 60, step: 1, digits: 0 },

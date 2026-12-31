@@ -14,6 +14,7 @@ import {
 import { createLooseness } from "./focus.js";
 import { createInkValues, focusSettings, inkShadowSettings, inkSideSettings } from "./inkRules.js";
 import { measure } from "./timings.js";
+import { createWarp } from "./warp.js";
 import { pointsToSvgString, sanitizeHexColor, withSeededMathRandom } from "./drawingUtils.js";
 
 // Width of the white frame around the picture.
@@ -57,6 +58,7 @@ export class Artwork {
     this.background = new Background(look.paper);
     this.appearance = { ...look.appearance };
     this.ink = look.ink || null;
+    this.warp = this.ink?.inkWarp > 0 ? createWarp(this.ink.inkWarp, this.hatching.hatchSeed) : null;
     this.shadowStyle = look.shadowStyle || (this.ink ? "strokes" : "dark");
     this.faceStyle = look.faceStyle || "hatched";
     this.sideById = new Map((look.sides || []).map((side) => [side.id, side]));
@@ -109,9 +111,8 @@ export class Artwork {
 
   lookOf(area, levelBySide, loosenessOf) {
     const look = area.layer === "shadow" ? this.shadowLook(area) : this.sideLook(levelBySide.get(area));
-    return loosenessOf && look.ink
-      ? { ...look, ink: focusSettings(look.ink, this.ink.inkFocus, loosenessOf(area)) }
-      : look;
+    const ink = loosenessOf && look.ink ? focusSettings(look.ink, this.ink.inkFocus, loosenessOf(area)) : look.ink;
+    return { ...look, warp: this.warp, ink: ink && { ...ink, warp: this.warp } };
   }
 
   sideLook(level) {

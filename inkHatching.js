@@ -41,7 +41,7 @@ const LAYER_OPEN = { first: 0.15, step: 0.3 };
 // - dash, gap: length of the dashes and of the gaps between them in pixels; without
 //   `dash`, a stroke runs across the whole area
 // - outline: width of the outline, 0 for none
-// - color, and stray, bow, pressure and swell for InkStroke
+// - color, and stray, bow, pressure, swell and warp for InkStroke
 // - toneVariation: how much the ink of single strokes differs, 0 to 1
 // - open: share of the surface that stays empty at its light end, 0 to 1
 // - second: a layer of another ink under the strokes, { color, coverage }, or null

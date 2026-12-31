@@ -226,9 +226,9 @@ function paintLevels(context, image, scale) {
 const measureContext = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
 
 async function drawLevels() {
-  // The samples show the tones of the levels, so they must not depend on a focal point.
+  // The samples show the tones of the levels, so they must not depend on the place in the picture.
   const look = shownLook();
-  const ink = look.ink && { ...look.ink, inkFocus: 0 };
+  const ink = look.ink && { ...look.ink, inkFocus: 0, inkWarp: 0 };
   const image = await loadSvgImage(new Artwork({ ...look, ink }).toSvg(levelsDrawing));
   paintLevels(byId("levelsCanvas").getContext("2d"), image, window.devicePixelRatio || 1);
   // Tones are measured at the resolution of the drawing, like in debugBrightness.html.
