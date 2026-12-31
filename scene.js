@@ -364,7 +364,7 @@ export class Scene {
     this.scene.updateMatrixWorld();
     this.camera.updateMatrixWorld();
     const sides = measure("visibility", () => findVisibleSides(this, width, height));
-    const surfaces = buildSurfaces(this, sides, width, height);
+    const surfaces = buildSurfaces(this, width, height);
     const floorSurface = surfaces.floor();
     const surfaceUnder = ({ kind, cubeIndex, faceName }) => (kind === "floor"
       ? floorSurface

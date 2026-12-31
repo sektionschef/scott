@@ -29,10 +29,7 @@ import {
   INK_CONTROLS,
   INK_CROSS_LIMITS,
   INK_LOOKS,
-  INK_GAP_LIMITS,
-  INK_PRESSURE_LIMITS,
   INK_SPACING_LIMITS,
-  INK_TOUCH_LIMITS,
   INK_WIDTH_LIMITS,
   inkSideSettings,
   inkToParams,
@@ -574,27 +571,20 @@ function buildInkControls() {
   byId("inkControls").appendChild(second);
 }
 
-// Left empty, these follow the sliders for all levels.
-const OPTIONAL_FIELDS = new Set(["touch", "gap", "pressure"]);
-
 // Fields for the strokes of one level, or of the drop shadow. `rowOf` finds them in the
 // values of a look.
 function addInkRow(column, rowOf, hasOutline) {
-  const fields = [["Width", "width", INK_WIDTH_LIMITS], ["Spacing", "spacing", INK_SPACING_LIMITS], ["Crossing", "cross", INK_CROSS_LIMITS],
-    ["Length", "touch", INK_TOUCH_LIMITS], ["Gap", "gap", INK_GAP_LIMITS], ["Taper", "pressure", INK_PRESSURE_LIMITS]];
+  const fields = [["Width", "width", INK_WIDTH_LIMITS], ["Spacing", "spacing", INK_SPACING_LIMITS], ["Crossing", "cross", INK_CROSS_LIMITS]];
   const part = document.createElement("div");
   part.className = "ink-only";
-  part.innerHTML = fields.map(([label, key, { min, max }]) => (
-    `<label>${label} <input type="number" min="${min}" max="${max}" step="0.1"${OPTIONAL_FIELDS.has(key) ? ` placeholder="as all"` : ""} /></label>`
+  part.innerHTML = fields.map(([label, , { min, max }]) => (
+    `<label>${label} <input type="number" min="${min}" max="${max}" step="0.1" /></label>`
   )).join("") + (hasOutline ? `<label>Outline <input type="checkbox" /></label>` : "");
   part.querySelectorAll('input[type="number"]').forEach((input, index) => {
     const [, key, { min, max }] = fields[index];
     input.addEventListener("input", () => {
       const value = Number(input.value);
-      if (input.value === "" && OPTIONAL_FIELDS.has(key)) {
-        delete rowOf(ink)[key];
-        onChange();
-      } else if (input.value !== "" && value >= min && value <= max) {
+      if (input.value !== "" && value >= min && value <= max) {
         rowOf(ink)[key] = value;
         onChange();
       }
@@ -603,11 +593,8 @@ function addInkRow(column, rowOf, hasOutline) {
     input.addEventListener("change", refreshControls);
     refreshers.push(() => {
       // While typing, "2." must not turn into "2".
-      const value = rowOf(shownInk())[key];
-      if (value === undefined) {
-        input.value = "";
-      } else if (Number(input.value) !== value || input.value === "") {
-        input.value = value;
+      if (Number(input.value) !== rowOf(shownInk())[key] || input.value === "") {
+        input.value = rowOf(shownInk())[key];
       }
     });
   });

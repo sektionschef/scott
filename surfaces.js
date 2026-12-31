@@ -4,10 +4,6 @@
 // - corners: the four projected corners of the whole surface, also where other cubes
 //   cover it. Strokes run parallel to the line from corner 0 to corner 1, as they
 //   would on the real surface, so they follow its perspective.
-// - towardsLight: { corners, shade } for strokes that run the other way across the surface,
-//   or null. It is given for the sides of a cube whose shading then lies more along the
-//   strokes, so that the pressure of the pen can follow the light. All sides of a cube
-//   turn together and so keep their different directions.
 // - shade: where the surface gets darker, as { along, across }. Both are between -1
 //   and 1: `along` counts from corner 0 to corner 1, `across` from corner 0 to corner 3.
 
@@ -25,8 +21,7 @@ const FLOOR_MARGIN = 0.5;
 const turn = ([a, b, c, d]) => [b, c, d, a];
 const flip = ([a, b, c, d]) => [b, a, d, c];
 
-// `sides` are the visible cube sides from findVisibleSides.
-export function buildSurfaces(scene, sides, width, height) {
+export function buildSurfaces(scene, width, height) {
   const lightDirection = keyLightDirection(scene.lights.key);
   const project = (point) => {
     const { x, y } = projectWorldToSvg(point, scene.camera, width, height);
@@ -34,39 +29,21 @@ export function buildSurfaces(scene, sides, width, height) {
   };
   const sideCorners = ({ faceName, worldPoints }) => (TURNED_SIDES.has(faceName) ? turn(worldPoints) : worldPoints);
 
-  const hatched = (corners, normal) => ({ corners: corners.map(project), shade: sideShade(corners, normal, lightDirection) });
-  const turnedCubes = findTurnedCubes(sides, sideCorners, lightDirection);
-  const shadowAlong = (corners) => {
-    const leadsAway = corners[1].clone().sub(corners[0]).dot(lightDirection) >= 0;
-    return { corners: (leadsAway ? corners : flip(corners)).map(project), shade: null };
-  };
-
   return {
     side(side) {
       const corners = sideCorners(side);
-      const towardsLight = turnedCubes.has(side.cubeIndex) ? hatched(turn(corners), side.worldNormal) : null;
-      return { ...hatched(corners, side.worldNormal), towardsLight };
+      return { corners: corners.map(project), shade: sideShade(corners, side.worldNormal, lightDirection) };
     },
     // The strokes of a shadow cross those of the side and lead away from the light.
     shadowOnSide(side) {
-      const corners = sideCorners(side);
-      const towardsLight = turnedCubes.has(side.cubeIndex) ? shadowAlong(corners) : null;
-      return { ...shadowAlong(turn(corners)), towardsLight };
+      const corners = turn(sideCorners(side));
+      const leadsAway = corners[1].clone().sub(corners[0]).dot(lightDirection) >= 0;
+      return { corners: (leadsAway ? corners : flip(corners)).map(project), shade: null };
     },
     floor() {
-      return { corners: floorCorners(scene.cubes, lightDirection).map(project), shade: null, towardsLight: null };
+      return { corners: floorCorners(scene.cubes, lightDirection).map(project), shade: null };
     },
   };
-}
-
-// The cubes whose shading lies more across the strokes than along them, by their index.
-function findTurnedCubes(sides, sideCorners, lightDirection) {
-  const balance = new Map();
-  for (const side of sides) {
-    const { along, across } = sideShade(sideCorners(side), side.worldNormal, lightDirection);
-    balance.set(side.cubeIndex, (balance.get(side.cubeIndex) || 0) + Math.abs(along) - Math.abs(across));
-  }
-  return new Set([...balance].filter(([, value]) => value < 0).map(([cubeIndex]) => cubeIndex));
 }
 
 // A side in the light gets darker away from the light, a side in the shade gets darker

@@ -94,15 +94,10 @@ The hatching is one of the looks in `INK_LOOKS` (`inkRules.js`); `STANDARD_LOOK`
 | `blue`, `rust` | `gradient` with a second ink under the black strokes of the shadows (`inkSecond`, `inkSecondColor`) |
 | `hand-open` | `hand` and `open` together |
 | `hand-open-blue` (standard) | `hand`, `open` and `blue` together |
-| `release` | the standard, and the pen presses at the dark edge of a side and lets go towards the light until the stroke breaks up (`inkRelease`) |
-| `touch` | the standard with its own strokes for every tone: faint touches, long swelling strokes, broad ones that nearly merge (`touch`, `gap` and `pressure` in `inkLevels`) |
-| `groups` | the standard with strokes in groups that start heavy and ease off (`inkGroups`) |
-| `release-touch` | `release` and `touch` together, with a little of `groups` |
 | `classic` | the earlier hatching of `hatching.js`, with flat dark shadows |
 
 - The strokes of a side run parallel to one of its edges, in perspective (`surfaces.js`). The visible sides of a cube always have three different directions.
 - Only the darkest level has a crossing layer (`cross`), and `dashes` has none at all.
-- With `inkRelease`, the strokes of a cube turn to its other edges where they then run more along the light. The three directions stay different.
 - The gradient follows the key light: sides in the light get darker away from it, sides in the shade get darker towards it. So a light and a dark side contrast most at the edge they share.
 - Drop shadows are strokes, too. On the floor they lead away from the light, and they get thinner with the distance from their start. On a cube they cross the strokes of the side.
 - All strokes of one layer and one tone of ink are a single SVG path, so strokes that touch do not get darker, while crossing layers do.

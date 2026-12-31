@@ -23,21 +23,6 @@ const PALEST_LOSS = 0.7;
 // side, and the thickness of their ends.
 const OPEN_RAGGEDNESS = 0.24;
 const OPEN_END_SCALE = 0.3;
-// With full release, strokes have these shares of their thickness at the light and the dark
-// end of the surface; together they keep the mean.
-const RELEASE_SCALE = { light: 0.1, dark: 1.9 };
-// Below this share of the way to the dark end, released strokes break up into pieces of
-// this length, with gaps that grow to this length.
-const BREAK_SHARE = 0.5;
-const BREAK_PIECE_PX = { min: 9, max: 32 };
-const BREAK_GAP_PX = 16;
-// These pieces have at least this pressure, so that they end in points.
-const BREAK_PRESSURE = 0.65;
-// A group has this many strokes. Its first one is this much heavier, its last one as much
-// lighter, and the whole group is tilted by up to this many line distances.
-const GROUP_LINES = { min: 5, max: 12 };
-const GROUP_CHANGE = 0.75;
-const GROUP_TILT = 1.3;
 
 // Settings:
 // - width, spacing: thickness and distance of the strokes in pixels, in the middle of
@@ -52,10 +37,6 @@ const GROUP_TILT = 1.3;
 // - outline: width of the outline, 0 for none
 // - color, and stray, bow, pressure and swell for InkStroke
 // - toneVariation: how much the ink of single strokes differs, 0 to 1
-// - release: how much the pen presses at the dark end of the surface and lets go towards
-//   the light, until the stroke breaks up, 0 to 1
-// - groups: how much strokes come in groups that start heavy and ease off, 0 to 1
-// - touch: like `dash`, but the same length for every thickness; it wins over `dash`
 // - open: share of the surface that stays empty at its light end, 0 to 1
 // - second: a layer of another ink under the strokes, { color, coverage }, or null
 //
@@ -68,7 +49,7 @@ export class InkHatching {
   }
 
   toSvg() {
-    const { corners: [a, b, c, d], shade } = (this.settings.release > 0 && this.surface.towardsLight) || this.surface;
+    const { corners: [a, b, c, d], shade } = this.surface;
     const { cross, outline } = this.settings;
     const { second, color, spacing, toneVariation } = this.settings;
     const crossed = [a, d, c, b];
@@ -89,19 +70,17 @@ export class InkHatching {
   // All strokes of the thickness `width` parallel to the line from corner 0 to corner 1:
   // the path data for every tone of the ink, from full to pale.
   buildLayer(corners, shade, width) {
-    const { spacing, variation, toneVariation, open = 0, groups } = this.settings;
+    const { spacing, variation, toneVariation, open = 0 } = this.settings;
     const place = createPerspective(corners);
     const count = Math.max(1, Math.round(meanDistance(corners) / spacing));
     const paths = Array(toneVariation > 0 ? INK_TONES : 1).fill("");
     // The thinner the strokes, the more room they have to miss their place.
     const room = 0.5 * variation * Math.max(0, 1 - width / spacing);
-    const groupOf = groups > 0 ? createGroups(count, groups) : null;
     for (let line = 0; line < count; line += 1) {
       const across = (line + 0.5 + (Math.random() * 2 - 1) * room) / count;
-      const group = groupOf ? groupOf(line) : { weight: 1, tilt: 0 };
-      const coverage = (width / spacing) * (1 + (Math.random() * 2 - 1) * variation) * group.weight;
-      const from = place(0, across - group.tilt / count);
-      const to = place(1, across + group.tilt / count);
+      const coverage = (width / spacing) * (1 + (Math.random() * 2 - 1) * variation);
+      const from = place(0, across);
+      const to = place(1, across);
       const direction = normalize({ x: to.x - from.x, y: to.y - from.y });
       const normal = { x: -direction.y, y: direction.x };
       const length = Math.hypot(to.x - from.x, to.y - from.y);
@@ -126,12 +105,12 @@ export class InkHatching {
         const widthAt = (point) => {
           const share = isAt(point);
           const distance = distances[0] + (distances[1] - distances[0]) * share;
-          const tone = this.gradientAt(shade, share, across) * this.releaseAt(shade, darknessAt(point)) * this.fadeAt(Math.hypot(point.x - start.x, point.y - start.y));
+          const tone = this.gradientAt(shade, share, across) * this.fadeAt(Math.hypot(point.x - start.x, point.y - start.y));
           const isCutEnd = (point === start && start !== span.start) || (point === end && end !== span.end);
           return Math.min(coverage * tone, 1 - MIN_GAP_SHARE) * distance * (isCutEnd ? OPEN_END_SCALE : 1);
         };
         const tone = paths.length > 1 ? Math.floor(Math.random() * paths.length) : 0;
-        paths[tone] += this.buildSpan(start, end, direction, widthAt, coverage, shade && darknessAt);
+        paths[tone] += this.buildSpan(start, end, direction, widthAt, coverage);
       }
     }
     return paths;
@@ -141,21 +120,14 @@ export class InkHatching {
     return shade ? 1 + this.settings.gradient * (shade.along * (2 * along - 1) + shade.across * (2 * across - 1)) : 1;
   }
 
-  releaseAt(shade, darkness) {
-    const { release } = this.settings;
-    return shade && release > 0
-      ? 1 + release * (RELEASE_SCALE.light + (RELEASE_SCALE.dark - RELEASE_SCALE.light) * darkness - 1)
-      : 1;
-  }
-
   fadeAt(distance) {
     return 1 - this.settings.fade * Math.min(1, distance / FADE_PX);
   }
 
   // The strokes on one straight stretch inside the area.
-  buildSpan(start, end, direction, widthAt, coverage, darknessAt) {
-    const { gap, touch, release } = this.settings;
-    const dash = touch || this.settings.dash * (DASH_SCALE.thin + (DASH_SCALE.thick - DASH_SCALE.thin) * coverage);
+  buildSpan(start, end, direction, widthAt, coverage) {
+    const { gap } = this.settings;
+    const dash = this.settings.dash * (DASH_SCALE.thin + (DASH_SCALE.thick - DASH_SCALE.thin) * coverage);
     const length = Math.hypot(end.x - start.x, end.y - start.y);
     // The ends themselves are passed on, because `widthAt` recognizes them.
     const pointAt = (distance) => {
@@ -164,17 +136,12 @@ export class InkHatching {
       }
       return distance === length ? end : { x: start.x + direction.x * distance, y: start.y + direction.y * distance };
     };
-    const strokeBetween = (from, to, settings = this.settings) => {
+    const strokeBetween = (from, to) => {
       const [startWidth, endWidth] = [widthAt(pointAt(from)), widthAt(pointAt(to))];
       return to - from < Math.max(MIN_STROKE_PX, startWidth, endWidth)
         ? ""
-        : new InkStroke(pointAt(from), pointAt(to), startWidth, endWidth, settings).toPath();
+        : new InkStroke(pointAt(from), pointAt(to), startWidth, endWidth, this.settings).toPath();
     };
-    if (!dash && release > 0 && darknessAt) {
-      const pointed = { ...this.settings, pressure: Math.max(this.settings.pressure, BREAK_PRESSURE) };
-      return cutTowardsLight(length, (distance) => darknessAt(pointAt(distance)), release)
-        .map(([from, to]) => strokeBetween(from, to, to - from < length / 2 ? pointed : this.settings)).join("");
-    }
     if (!dash) {
       return strokeBetween(0, length);
     }
@@ -197,49 +164,6 @@ export class InkHatching {
         : new InkStroke(start, end, width, width, { ...this.settings, pressure: 0, stray: 0 }).toPath();
     })).join("");
   }
-}
-
-// Sorts the lines into groups. Returns the weight and the tilt of a line.
-function createGroups(count, strength) {
-  const lines = [];
-  while (lines.length < count) {
-    const size = GROUP_LINES.min + Math.floor(Math.random() * (GROUP_LINES.max - GROUP_LINES.min + 1));
-    const tilt = (Math.random() * 2 - 1) * GROUP_TILT * strength;
-    for (let index = 0; index < size; index += 1) {
-      lines.push({ weight: 1 + GROUP_CHANGE * strength * (1 - (2 * index) / (size - 1)), tilt });
-    }
-  }
-  return (line) => lines[line];
-}
-
-// The pieces of a released stroke, as pairs of distances from its start: whole on the
-// dark part of the surface, then shorter and shorter with growing gaps.
-function cutTowardsLight(length, darknessAt, release) {
-  const isReversed = darknessAt(0) < darknessAt(length);
-  const at = (distance) => (isReversed ? length - distance : distance);
-  // Distances count from the dark end here.
-  const [dark, light] = [darknessAt(at(0)), darknessAt(at(length))];
-  // Every stroke lets go at another place.
-  const breakAt = BREAK_SHARE * release * (0.6 + 0.8 * Math.random());
-  let position = 0;
-  let next = length;
-  if (light < breakAt) {
-    next = dark > breakAt ? (length * (dark - breakAt)) / (dark - light) : 0;
-  }
-  const pieces = [];
-  while (position < length) {
-    if (next - position > MIN_STROKE_PX) {
-      pieces.push([position, Math.min(length, next)]);
-    }
-    if (next >= length) {
-      break;
-    }
-    const lightness = 1 - Math.min(1, darknessAt(at(next)) / Math.max(1e-6, breakAt));
-    position = next + (0.3 + 0.7 * lightness) * BREAK_GAP_PX * (0.5 + Math.random()) * release;
-    const piece = BREAK_PIECE_PX.max + (BREAK_PIECE_PX.min - BREAK_PIECE_PX.max) * lightness;
-    next = Math.min(length, position + piece * (0.6 + 0.8 * Math.random()));
-  }
-  return isReversed ? pieces.map(([from, to]) => [length - to, length - from]) : pieces;
 }
 
 // `tones` is path data from full to pale ink. Strokes in one path do not darken each other,
