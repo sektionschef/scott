@@ -42,8 +42,6 @@ const LAYER_OPEN = { first: 0.15, step: 0.3 };
 //   `dash`, a stroke runs across the whole area
 // - outline: width of the outline, 0 for none
 // - color, and stray, bow, pressure and swell for InkStroke
-// - edgeContrast: how much the gradient follows the neighbouring sides of the cube instead of
-//   the light, 0 to 1
 // - toneVariation: how much the ink of single strokes differs, 0 to 1
 // - open: share of the surface that stays empty at its light end, 0 to 1
 // - second: a layer of another ink under the strokes, { color, coverage }, or null
@@ -52,7 +50,7 @@ const LAYER_OPEN = { first: 0.15, step: 0.3 };
 export class InkHatching {
   constructor(rings, surface, settings) {
     this.rings = rings;
-    this.surface = { ...surface, shade: mixShades(surface.shade, surface.contrast, settings.edgeContrast || 0) };
+    this.surface = surface;
     this.settings = settings;
   }
 
@@ -190,14 +188,6 @@ function buildPaths(tones, color, toneVariation) {
     const opacity = 1 - (index / INK_TONES) * PALEST_LOSS * toneVariation;
     return d ? `<path d="${d}" fill="${color}"${index > 0 ? ` fill-opacity="${opacity.toFixed(3)}"` : ""} stroke="none" />` : "";
   }).join("");
-}
-
-function mixShades(shade, contrast, share) {
-  if (!shade || !contrast || share === 0) {
-    return shade;
-  }
-  const mix = (key) => shade[key] + (contrast[key] - shade[key]) * share;
-  return { along: mix("along"), across: mix("across") };
 }
 
 // How far a place is from the light end of the surface: 0 there, 1 at the dark end.

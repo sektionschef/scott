@@ -6,8 +6,6 @@
 //   would on the real surface, so they follow its perspective.
 // - shade: where the surface gets darker, as { along, across }. Both are between -1
 //   and 1: `along` counts from corner 0 to corner 1, `across` from corner 0 to corner 3.
-// - contrast: the same as `shade`, but each side of a cube gets darker towards the lighter
-//   sides next to it and lighter towards the darker ones. Missing where there is no other side.
 // - aspect: the real distance from corner 0 to corner 3, relative to that from corner 0 to
 //   corner 1. It is missing for the sides of cubes, which are squares.
 // - margin: how far strokes go on beyond the surface, as a share of its size. The hatching
@@ -48,15 +46,9 @@ export function buildSurfaces(scene, width, height) {
   };
 
   return {
-    // `sides` are all visible sides.
-    side(side, sides) {
+    side(side) {
       const corners = sideCorners(side);
-      return {
-        corners: corners.map(project),
-        shade: sideShade(corners, side.worldNormal, lightDirection),
-        contrast: sideContrast(corners, side, sides),
-        margin,
-      };
+      return { corners: corners.map(project), shade: sideShade(corners, side.worldNormal, lightDirection), margin };
     },
     // The strokes of a shadow cross those of the side and lead away from the light.
     shadowOnSide(side) {
@@ -75,23 +67,9 @@ export function buildSurfaces(scene, width, height) {
 // A side in the light gets darker away from the light, a side in the shade gets darker
 // towards it. So a light and a dark side contrast most at the edge where they meet, and
 // the far end of a dark side seems to catch light from the surroundings.
-function sideShade(corners, normal, lightDirection) {
+function sideShade([a, b, , d], normal, lightDirection) {
   const isLit = normal.dot(lightDirection) < 0;
-  return shadeTowards(lightDirection.clone().multiplyScalar(isLit ? 1 : -1), corners);
-}
-
-// From every side, the one next to it lies in the direction of that side's normal.
-function sideContrast(corners, side, sides) {
-  const others = sides.filter(({ cubeIndex, faceName }) => cubeIndex === side.cubeIndex && faceName !== side.faceName);
-  if (others.length === 0) {
-    return null;
-  }
-  const towardsDark = new THREE.Vector3();
-  others.forEach(({ worldNormal, brightness }) => towardsDark.addScaledVector(worldNormal, brightness > side.brightness ? 1 : -1));
-  return shadeTowards(towardsDark.normalize(), corners);
-}
-
-function shadeTowards(towardsDark, [a, b, , d]) {
+  const towardsDark = lightDirection.clone().multiplyScalar(isLit ? 1 : -1);
   return {
     along: b.clone().sub(a).normalize().dot(towardsDark),
     across: d.clone().sub(a).normalize().dot(towardsDark),

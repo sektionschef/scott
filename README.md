@@ -96,7 +96,8 @@ The hatching is one of the looks in `INK_LOOKS` (`inkRules.js`); `STANDARD_LOOK`
 | `hand-open-blue` | `hand`, `open` and `blue` together |
 | `layers` | `hand-open-blue` with tones built from thin layers at narrow angles, like in an etching (`inkAngle`, and `cross` and `layers` in `inkLevels`) |
 | `layers-distorted` (standard) | `layers` with distorted cubes (`inkSkew`) |
-| `deep-edges` | the standard with darker shadows that follow the tone of the side below them (`inkShadowStep`), and contrast at the edges: sides get darker towards a lighter neighbour (`inkEdge`), and an empty strip surrounds nearer cubes (`inkPaperGap`) |
+| `deep-shadows` | the standard with darker shadows that follow the tone of the side below them (`inkShadowStep`) |
+| `three-tones` | `deep-shadows` with three tones instead of five: an almost empty, a medium and a dark side (`inkTones`) |
 | `focus` | `hand-open-blue` with a focal point: fine strokes and strong contrast there, looser and more open strokes further out (`inkFocus`) |
 | `layers-focus` | `layers` and `focus` together |
 | `classic` | the earlier hatching of `hatching.js`, with flat dark shadows |
@@ -151,7 +152,8 @@ Every cube side gets one of five tone levels (`TONE_LEVELS` in `hatchingRules.js
 1. The brightness of a side says only how far it is turned to the key light, so sides in the shade differ from each other, too. Shadows of other cubes are not part of it; they are drawn as drop shadows.
 2. `assignToneLevels` picks the level from fixed limits, so a level means the same in every drawing. The visible sides of one cube never share a level: if two would, the one that is turned away further gets the next darker level.
 3. A level sets the thickness and the distance of the strokes in pixels, independent of the size of the side, because their ratio decides the tone. In the classic hatching, the distance grows with `hatchWidth`.
-4. The two lightest levels also have their outline drawn, so that they stay visible on the paper.
+4. Looks with `inkTones` 3 use only the levels 1, 3 and 5, with limits of their own (`THREE_TONES`). A cube with three visible sides then always shows all three. Distorted cubes can show a narrow fourth side, which gets level 2 or 4.
+5. The two lightest levels also have their outline drawn, so that they stay visible on the paper.
 
 `debugBrightness.html?hash=0x...` shows the result for a hash: the drawing, the level of every side, the darkness that sides and shadows really have in the finished drawing, and checks whether the steps are clear. It passes all URL parameters on to the collector view. Use it after every change of levels, strokes or paper.
 

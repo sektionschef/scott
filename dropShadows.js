@@ -8,13 +8,15 @@
 // receiver's plane, then on the drawing.
 
 import * as THREE from "./vendor/three/three.module.js";
-import { clipPolygons, getPolygonClipping, multiPolygonToAreas, pointsToPcPolygon } from "./clipping.js";
+import { clipPolygons, getPolygonClipping, pcRingToScreenPoints, pointsToPcPolygon, sanitizeScreenPolygon } from "./clipping.js";
+import { polygonArea } from "./polygon.js";
 import { CUBE_EDGE_PAIRS, cubeWorldVertices, FLOOR_HALF_SIZE, FLOOR_Y, projectWorldToSvg } from "./sceneGeometry.js";
 
 // Heights above a receiver plane below this count as contact, in world units.
 const SHADOW_CONTACT_EPSILON = 1e-3;
 // Surfaces that the light only grazes (sine of the angle) count as shaded.
 const SHADOW_GRAZING_LIMIT = 1e-3;
+const SHADOW_MIN_AREA_PX = 4;
 
 export function keyLightDirection(keyLight) {
   // The key light is directional: all its rays run parallel to this vector.
@@ -129,6 +131,20 @@ function buildReceiverShadow(receiver, cubes, lightDirection) {
   return clipPolygons("intersection", pointsToPcPolygon(receiver.outline), clipPolygons("union", ...hulls));
 }
 
+// Drops slivers and returns plain areas: { target, polygon, holes }.
+function multiPolygonToShadowAreas(multiPolygon, target) {
+  const areas = [];
+  for (const [outer, ...inner] of multiPolygon) {
+    const polygon = sanitizeScreenPolygon(pcRingToScreenPoints(outer));
+    if (!polygon || polygonArea(polygon) < SHADOW_MIN_AREA_PX) {
+      continue;
+    }
+    const holes = inner.map((ring) => sanitizeScreenPolygon(pcRingToScreenPoints(ring))).filter(Boolean);
+    areas.push({ target, polygon, holes });
+  }
+  return areas;
+}
+
 // Visible drop shadows of the current scene in drawing coordinates. `faces` are
 // the visible cube sides from findVisibleSides.
 export function buildSceneShadows(scene, width, height, faces) {
@@ -143,15 +159,13 @@ export function buildSceneShadows(scene, width, height, faces) {
     return [x, y];
   })));
 
-  const toShadows = (multiPolygon, target) => multiPolygonToAreas(multiPolygon).map((area) => ({ target, ...area }));
-
   const shadows = [];
   const floor = buildFloorShadowReceiver();
   const floorShadow = buildReceiverShadow(floor, cubes, lightDirection);
   if (floorShadow.length > 0) {
     const silhouettes = cubes.map(({ vertices }) => pointsToPcPolygon(convexHull2D(vertices.map((vertex) => projectWorldToSvg(vertex, scene.camera, width, height)))));
     const visible = clipPolygons("difference", toDrawing(floor, floorShadow), ...silhouettes);
-    shadows.push(...toShadows(visible, floor.target));
+    shadows.push(...multiPolygonToShadowAreas(visible, floor.target));
   }
 
   for (const face of faces) {
@@ -163,7 +177,7 @@ export function buildSceneShadows(scene, width, height, faces) {
     const drawnShadow = toDrawing(receiver, faceShadow);
     for (const polygon of face.clippedScreenPolygons) {
       const visible = clipPolygons("intersection", drawnShadow, pointsToPcPolygon(polygon));
-      shadows.push(...toShadows(visible, receiver.target));
+      shadows.push(...multiPolygonToShadowAreas(visible, receiver.target));
     }
   }
   return shadows;

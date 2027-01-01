@@ -8,9 +8,6 @@ import { polygonArea } from "./polygon.js";
 // tried only if a finer one fails.
 const CLIP_GRID_SIZES = [1e-6, 1e-5, 1e-4, 1e-3, 1e-2];
 
-// Smaller pieces are not drawn.
-const MIN_AREA_PX = 4;
-
 function isFiniteScreenPoint(point) {
   return Number.isFinite(point?.x) && Number.isFinite(point?.y);
 }
@@ -73,23 +70,13 @@ export function multiPolygonToScreenPolygons(multiPolygon) {
       continue;
     }
     const screenPoly = sanitizeScreenPolygon(pcRingToScreenPoints(outer));
-    if (!screenPoly || polygonArea(screenPoly) < MIN_AREA_PX) {
+    if (!screenPoly || polygonArea(screenPoly) < 4) {
       continue;
     }
     polygons.push(screenPoly);
   }
 
   return polygons;
-}
-
-// Drops slivers and returns plain areas: { polygon, holes }.
-export function multiPolygonToAreas(multiPolygon) {
-  return multiPolygon.flatMap(([outer, ...inner]) => {
-    const polygon = sanitizeScreenPolygon(pcRingToScreenPoints(outer));
-    return polygon && polygonArea(polygon) >= MIN_AREA_PX
-      ? [{ polygon, holes: inner.map((ring) => sanitizeScreenPolygon(pcRingToScreenPoints(ring))).filter(Boolean) }]
-      : [];
-  });
 }
 
 export function clipPolygons(operation, ...multiPolygons) {

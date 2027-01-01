@@ -204,24 +204,3 @@ export function polygonShortSide(points) {
   const bounds = polygonBounds(points);
   return Math.max(1, Math.min(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY));
 }
-
-// A convex polygon that reaches `distance` further out on all sides, with blunt corners.
-export function expandConvexPolygon(points, distance) {
-  const signedArea = points.reduce((sum, { x, y }, index) => {
-    const next = points[(index + 1) % points.length];
-    return sum + x * next.y - next.x * y;
-  }, 0);
-  const side = signedArea > 0 ? distance : -distance;
-  const outwards = points.map((point, index) => {
-    const next = points[(index + 1) % points.length];
-    const direction = normalize({ x: next.x - point.x, y: next.y - point.y });
-    return { x: direction.y * side, y: -direction.x * side };
-  });
-  return points.flatMap((point, index) => {
-    const before = outwards[(index + points.length - 1) % points.length];
-    const after = outwards[index];
-    const corner = normalize({ x: before.x + after.x, y: before.y + after.y });
-    return [before, { x: corner.x * distance, y: corner.y * distance }, after]
-      .map(({ x, y }) => ({ x: point.x + x, y: point.y + y }));
-  });
-}

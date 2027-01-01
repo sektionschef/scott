@@ -1,14 +1,10 @@
 // One visible area of the drawing: a piece of a cube side or a drop shadow. Both
 // are the same class with different data, and Artwork decides how they look.
 
-import { clipPolygons, multiPolygonToAreas, pointsToPcPolygon } from "./clipping.js";
 import { pointsToSvgString } from "./drawingUtils.js";
 import { Hatching } from "./hatching.js";
 import { InkHatching } from "./inkHatching.js";
-import { expandConvexPolygon, polygonArea, polygonBounds } from "./polygon.js";
-
-// What setBack() leaves of an area is not drawn if it is smaller than this, in square pixels.
-const MIN_REST_PX = 60;
+import { polygonBounds } from "./polygon.js";
 
 // - layer: "side" or "shadow"
 // - id: identifies the area in the studio and in its URL parameters
@@ -18,10 +14,8 @@ const MIN_REST_PX = 60;
 // - brightness: how far a side is turned to the key light, from 0 (away) to 1;
 //   null for a drop shadow
 // - surface: the whole surface in perspective (see surfaces.js), for the ink looks
-// - covers: outlines of the sides in front of the area, which setBack() keeps a distance from
-// - neighbours: the same for the other sides of the cube that a shadow falls on, at half the distance
 export class Area {
-  constructor({ layer, id, target, polygon, holes = [], brightness = null, surface = null, covers = [], neighbours = [] }) {
+  constructor({ layer, id, target, polygon, holes = [], brightness = null, surface = null }) {
     this.layer = layer;
     this.id = id;
     this.target = target;
@@ -29,12 +23,10 @@ export class Area {
     this.holes = holes;
     this.brightness = brightness;
     this.surface = surface || surfaceAround(polygon);
-    this.covers = covers;
-    this.neighbours = neighbours;
   }
 
   // `index` is the position among all visible pieces of sides.
-  static side({ cubeIndex, faceName, polygon, brightness, surface, covers }, index) {
+  static side({ cubeIndex, faceName, polygon, brightness, surface }, index) {
     return new Area({
       layer: "side",
       id: `face:${cubeIndex}:${faceName}:${index}`,
@@ -42,12 +34,11 @@ export class Area {
       polygon,
       brightness,
       surface,
-      covers,
     });
   }
 
   // `index` is the position among all drop shadows.
-  static shadow({ target, polygon, holes, surface, covers, neighbours }, index) {
+  static shadow({ target, polygon, holes, surface }, index) {
     return new Area({
       layer: "shadow",
       id: `${target.kind}Shadow:${index}`,
@@ -55,8 +46,6 @@ export class Area {
       polygon,
       holes,
       surface,
-      covers,
-      neighbours,
     });
   }
 
@@ -64,20 +53,6 @@ export class Area {
     return this.target.kind === other.target.kind
       && this.target.cubeIndex === other.target.cubeIndex
       && this.target.faceName === other.target.faceName;
-  }
-
-  // The same area with a strip of `gap` pixels left free along everything in front of it, as
-  // a list, because what remains can fall into pieces.
-  setBack(gap) {
-    if (!(gap > 0) || this.covers.length + this.neighbours.length === 0) {
-      return [this];
-    }
-    const shape = [[this.polygon, ...this.holes].map((ring) => ring.map(({ x, y }) => [x, y]))];
-    const stripAlong = (distance) => (outline) => pointsToPcPolygon(expandConvexPolygon(outline, distance));
-    const strips = [...this.covers.map(stripAlong(gap)), ...this.neighbours.map(stripAlong(gap / 2))];
-    return multiPolygonToAreas(clipPolygons("difference", shape, ...strips))
-      .filter(({ polygon }) => polygonArea(polygon) >= MIN_REST_PX)
-      .map(({ polygon, holes }) => new Area({ ...this, polygon, holes }));
   }
 
   // `look` is { fill, outline, hatching, ink }, each of them optional:
