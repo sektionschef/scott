@@ -25,7 +25,7 @@ import { inkToParams, readInkParams, readLookName } from "./inkRules.js";
 import { createMulberry32, sanitizeHexColor, sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
 import { FallRecording } from "./fallRecording.js";
 import { FRAMINGS, STANDARD_FRAMING } from "./framing.js";
-import { readPile } from "./pileRules.js";
+import { PILES, readPileName } from "./pileRules.js";
 import { DROP_DELAY_MS, FIXED_STEP_SECONDS, Scene, START_VIEW } from "./scene.js";
 import { measure, readDurations } from "./timings.js";
 
@@ -58,7 +58,8 @@ const RELEASE_AUTO_FINALIZE = RELEASE_MODE
   && runtimeConfig.autoFinalize !== false;
 const CUBE_COUNT_MIN = 6;
 const CUBE_COUNT_MAX = 80;
-const PILE = readPile(searchParams);
+const PILE_NAME = readPileName(searchParams, Seed.hash);
+const PILE = PILES[PILE_NAME];
 if (RELEASE_AUTO_FINALIZE) {
   // Art Blocks waits for $renderPreview() instead of a fixed render delay.
   window.$useRenderPreview = true;
@@ -270,6 +271,7 @@ const spawnTimeoutIds = [];
 if (RELEASE_MODE) {
   Seed.setFeatures({
     "Cube Count": CUBE_COUNT,
+    "Pile": PILE_NAME === "wide" ? "Wide" : "Middle",
   });
 }
 const RELEASE_MAX_STEPS_PER_FRAME = 12;

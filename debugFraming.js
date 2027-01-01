@@ -10,7 +10,7 @@
 import { Artwork, FRAME_WIDTH_PX } from "./artwork.js";
 import { FRAMINGS, STANDARD_FRAMING } from "./framing.js";
 import { createInkValues, STANDARD_LOOK } from "./inkRules.js";
-import { readPile } from "./pileRules.js";
+import { PILES, readPileName } from "./pileRules.js";
 import { Scene, START_VIEW } from "./scene.js";
 
 const WIDTH = 1600;
@@ -20,9 +20,8 @@ const OLD_VIEW = "old view";
 
 const node = (id) => document.getElementById(id);
 const params = new URLSearchParams(window.location.search);
-const PILE = readPile(params);
-// More than half the diagonal of the box that catches the cubes, and more than a pile is high.
-const BOX_LIMIT = { side: Math.hypot(PILE.box.width, PILE.box.depth) / 2 + 0.2, height: 10 };
+// More than a pile is high.
+const HEIGHT_LIMIT = 10;
 let currentRun = 0;
 
 async function testHash(index) {
@@ -31,7 +30,7 @@ async function testHash(index) {
 }
 
 function settlePile(hash) {
-  const scene = new Scene({ pile: PILE, aspect: WIDTH / HEIGHT, random: Seed.createRandom(hash), distortion: STANDARD_SKEW });
+  const scene = new Scene({ pile: PILES[readPileName(params, hash)], aspect: WIDTH / HEIGHT, random: Seed.createRandom(hash), distortion: STANDARD_SKEW });
   scene.build();
   let isFinished = false;
   while (!isFinished) {
@@ -115,8 +114,11 @@ function buildFigure(scene, framing, { hatched, guides }) {
 }
 
 function hasStrayCube(scene) {
+  const { width, depth } = scene.pile.box;
+  // More than half the diagonal of the box, so that its direction does not matter.
+  const sideLimit = Math.hypot(width, depth) / 2 + 0.2;
   return scene.cubes.some(({ body: { position } }) => (
-    position.y > BOX_LIMIT.height || Math.max(Math.abs(position.x), Math.abs(position.z)) > BOX_LIMIT.side
+    position.y > HEIGHT_LIMIT || Math.max(Math.abs(position.x), Math.abs(position.z)) > sideLimit
   ));
 }
 
@@ -145,7 +147,7 @@ async function draw() {
     const scene = settlePile(hash);
     const title = document.createElement("div");
     title.className = "hash";
-    title.innerHTML = `${givenHashes.length ? "Pile" : `Pile ${first + i}`} <a href="./index.html?hash=${hash}"><code>${hash}</code></a>`
+    title.innerHTML = `${givenHashes.length ? "Pile" : `Pile ${first + i}`} <a href="./index.html?hash=${hash}&pile=${readPileName(params, hash)}"><code>${hash}</code></a>`
       + `${hasStrayCube(scene) ? ' <span class="warning">A cube has left the box, so the view stays far away.</span>' : ""}`;
     const row = document.createElement("div");
     row.className = "row";
