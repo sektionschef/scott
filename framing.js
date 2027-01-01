@@ -11,7 +11,7 @@ import * as THREE from "./vendor/three/three.module.js";
 // up. The white frame covers 4 % on each side, so 0.92 touches it and more than
 // that runs out of the picture.
 export const FRAMINGS = { airy: 0.74, full: 0.86, close: 1.2 };
-export const STANDARD_FRAMING = "close";
+export const STANDARD_FRAMING = "full";
 
 const CENTERING_STEPS = 60;
 

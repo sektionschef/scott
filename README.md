@@ -75,8 +75,8 @@ The camera stands so close that the pile fills the picture (`Scene.frameCubes()`
 | Name | Share of the picture height | Effect |
 |---|---|---|
 | `airy` | 74 % | wide margin around the pile |
-| `full` | 86 % | the pile almost touches the frame |
-| `close` (standard) | 120 % | the pile runs out of the picture at the top and bottom |
+| `full` (standard) | 86 % | the pile almost touches the frame |
+| `close` | 120 % | the pile runs out of the picture at the top and bottom |
 
 `debugFraming.html` shows the same piles in all distances and in the view before this framing, with the bounds of cubes and shadows and the margins to the frame. It measures them on the finished drawing. `?hashes=0x...,0x...` shows hashes of your choice.
 
