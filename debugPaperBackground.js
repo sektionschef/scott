@@ -78,12 +78,14 @@ function toImageUrl(svg) {
 
 function renderLayers() {
   const factor = Number(byId("exaggeration").value);
-  const off = { grainAmount: 0, toothAmount: 0, cloudAmount: 0 };
+  const off = { grainAmount: 0, toothAmount: 0, cloudAmount: 0, reliefAmount: 0, fibreAmount: 0 };
   const layers = [
     ["Paper colour", buildBackgroundSvg({ ...options, ...off })],
     [`Clouds, x ${factor}`, buildBackgroundSvg({ ...options, ...off, cloudAmount: options.cloudAmount * factor })],
     [`Grain, x ${factor}, detail`, buildBackgroundSvg({ ...options, ...off, grainAmount: options.grainAmount * factor }, DETAIL)],
     [`Paper showing through strokes, x ${factor}, detail on black`, buildBackgroundSvg({ ...options, ...off, toothAmount: options.toothAmount * factor }, DETAIL, "#151515")],
+    [`Relief, x ${factor}, detail`, buildBackgroundSvg({ ...options, ...off, reliefAmount: options.reliefAmount * factor }, DETAIL)],
+    [`Fibres, x ${factor}, detail`, buildBackgroundSvg({ ...options, ...off, fibreAmount: options.fibreAmount * factor }, DETAIL)],
   ];
   byId("layersView").innerHTML = layers
     .map(([caption, svg]) => `<figure><img alt="" src="${toImageUrl(svg)}" /><figcaption>${caption}</figcaption></figure>`)
