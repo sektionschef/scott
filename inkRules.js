@@ -63,7 +63,7 @@ const LAYERS = {
   ],
   shadow: { width: 2.1, spacing: 3.6, cross: 1.3, layers: 1 },
 };
-const STANDARD = { ...HAND_OPEN_BLUE, ...LAYERS, inkSkew: 0.2 };
+const LAYERS_DISTORTED = { ...HAND_OPEN_BLUE, ...LAYERS, inkSkew: 0.2 };
 // The changes that make the sides easier to tell apart.
 const DEEP_SHADOWS = {
   inkShadowStep: 0.4,
@@ -97,7 +97,7 @@ const OPEN_BY_LEVEL = [1, 0.5, 0, 0, 0];
 
 export const CLASSIC_LOOK = "classic";
 // The look of the artwork when the URL names none.
-export const STANDARD_LOOK = "layers-distorted";
+export const STANDARD_LOOK = "three-tones";
 
 export const INK_LOOKS = {
   lines: { title: "Lines", values: LINE_VALUES },
@@ -109,9 +109,9 @@ export const INK_LOOKS = {
   "hand-open": { title: "Hand and empty sides", values: { ...GRADIENT_VALUES, ...HAND, ...HAND_SHADOW, ...OPEN } },
   "hand-open-blue": { title: "Hand, empty sides and blue", values: HAND_OPEN_BLUE },
   layers: { title: "Tones in layers", values: { ...HAND_OPEN_BLUE, ...LAYERS } },
-  "layers-distorted": { title: "Tones in layers, distorted cubes", values: STANDARD },
-  "deep-shadows": { title: "Darker shadows", values: { ...STANDARD, ...DEEP_SHADOWS } },
-  "three-tones": { title: "Three tones and darker shadows", values: { ...STANDARD, ...DEEP_SHADOWS, ...THREE_TONES } },
+  "layers-distorted": { title: "Tones in layers, distorted cubes", values: LAYERS_DISTORTED },
+  "deep-shadows": { title: "Darker shadows", values: { ...LAYERS_DISTORTED, ...DEEP_SHADOWS } },
+  "three-tones": { title: "Three tones and darker shadows", values: { ...LAYERS_DISTORTED, ...DEEP_SHADOWS, ...THREE_TONES } },
   focus: { title: "Focal point", values: { ...HAND_OPEN_BLUE, ...FOCUS } },
   "layers-focus": { title: "Layers and focal point", values: { ...HAND_OPEN_BLUE, ...LAYERS, ...FOCUS } },
   dashes: {
