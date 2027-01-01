@@ -128,9 +128,10 @@ The settings are in the address of the page: the name of the look and its values
 
 Open `debugPaperBackground.html`. It draws the background without cubes, with the code of the collector view.
 
-- "Separate layers" shows paper colour, clouds, grain and the specks of paper in the strokes one by one, exaggerated so that faint layers can be judged.
+- "Separate layers" shows paper colour, clouds, grain, the specks of paper in the strokes and worn paper one by one, exaggerated so that faint layers can be judged.
+- The standard is a worn paper: broad clouds, with grain and fibres that grow with them. "Start from even grain" loads the earlier, plainer paper.
 - "Show cubes" loads the collector view once and then redraws it on the paper you tune. Add `&hash=0x...` to the address for another pile.
-- "Measured" compares the paper colour you set with the average colour that is drawn. They should be close; a large gap means that the noise darkens the paper.
+- "Measured" compares the paper colour you set with the average colour that is drawn. The clouds and the grain darken the worn paper, so a gap is normal there: #f2f0e9 as set is #dfdcd5 as drawn.
 - The settings are in the address of the page. The links to the collector view and the studio pass them on as `preset`. To make them the standard, paste the values from "Copy values" into `STANDARD_PAPER` in `background.js`.
 
 The noise is the slowest part of painting the SVG. Layers with strength 0 are left out of the file.
