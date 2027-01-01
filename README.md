@@ -56,7 +56,18 @@ The studio advances physics in real time, so the same hash can settle slightly d
   - checks the settled pile for cubes that hang in the air because they stick to the invisible walls (`hangingCubes.js`, about 4 % of all hashes). In such a pile the walls lose their friction and the cubes get up to 6 more seconds to settle, at most three times;
   - renders the final SVG once the cubes settle (or after 18 simulated seconds) and calls `abx.done()` and `$renderPreview()`;
   - draws the artwork with the same class as the studio (`Artwork` in `artwork.js`), so the collector view and the studio's "Sketch" tab show the same look.
-- `?cubeCount=` (6 to 80, default 30) overrides the cube count in release mode.
+- `?cubeCount=` (6 to 80, default from the pile, see below) overrides the cube count in release mode.
+
+## Pile
+
+The token decides which of two piles it gets, half of the tokens each (`WIDE_SHARE` in `pileRules.js`, where `PILES` holds the values of both). `?pile=` forces one of them in the collector view, the studio and the debug pages. The same hash gives a different pile in each. The choice has its own random number from the hash (`choosePile`), so it does not change how the pieces fall.
+
+| Parameter | Pile |
+|---|---|
+| `?pile=middle` | 30 cubes in the middle of the picture. They fall into a square box that shows the camera a corner |
+| `?pile=wide` | 30 pieces over the whole 16:9 picture, about a third of them blocks with unequal edges (`blockShare`) and the rest cubes. The box is wide and turned, so that it runs from left to right in the picture |
+
+A block has the volume of the cube it replaces. Which cubes become blocks, and their proportions, follow from the hash (`isBlock` and `createBlockSize` in `sceneGeometry.js`) without a call of `Seed.rand`. `inkSkew` distorts blocks like cubes.
 
 ## Standard look
 
@@ -205,7 +216,7 @@ ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this 
 - Without a graphics card, as on the managed ABX renderer, the drawing is ready about 0.6 seconds after loading starts. The ABX capture waits for `abx.done()`, 10 seconds at most by default, so `render.captureDelay` can stay unset. A capture worker with a graphics card shows the live view, which can take up to 36 seconds; set `render.captureDelay` to `60000` for such a worker.
 - The page loads ES modules. If it is served in a sandbox without its own origin, the server must send `Access-Control-Allow-Origin`, otherwise nothing is drawn.
 - Set `render.aspectRatio` to `1.7778` (16:9) so stills are not letterboxed.
-- Traits: only `Cube Count`, which is always 30 unless the URL overrides it.
+- Traits: `Pile` (`Middle` or `Wide`), and `Cube Count`, which is always 30 unless the URL overrides it.
 
 ## Known gaps
 

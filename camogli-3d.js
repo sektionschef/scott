@@ -25,6 +25,7 @@ import { inkToParams, readInkParams, readLookName } from "./inkRules.js";
 import { createMulberry32, sanitizeHexColor, sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
 import { FallRecording } from "./fallRecording.js";
 import { FRAMINGS, STANDARD_FRAMING } from "./framing.js";
+import { PILES, readPileName } from "./pileRules.js";
 import { DROP_DELAY_MS, FIXED_STEP_SECONDS, Scene, START_VIEW } from "./scene.js";
 import { measure, readDurations } from "./timings.js";
 
@@ -57,7 +58,8 @@ const RELEASE_AUTO_FINALIZE = RELEASE_MODE
   && runtimeConfig.autoFinalize !== false;
 const CUBE_COUNT_MIN = 6;
 const CUBE_COUNT_MAX = 80;
-const DEFAULT_CUBE_COUNT = 30;
+const PILE_NAME = readPileName(searchParams, Seed.hash);
+const PILE = PILES[PILE_NAME];
 if (RELEASE_AUTO_FINALIZE) {
   // Art Blocks waits for $renderPreview() instead of a fixed render delay.
   window.$useRenderPreview = true;
@@ -68,7 +70,7 @@ function resolveCubeCount() {
   const urlValue = RELEASE_MODE ? searchParams.get("cubeCount") : null;
   // Number(null) is 0, so a missing parameter must not reach Number().
   const urlParam = urlValue === null ? Number.NaN : Number(urlValue);
-  const raw = Number.isFinite(urlParam) ? urlParam : DEFAULT_CUBE_COUNT;
+  const raw = Number.isFinite(urlParam) ? urlParam : PILE.count;
   const rounded = Math.round(raw);
   return Math.min(CUBE_COUNT_MAX, Math.max(CUBE_COUNT_MIN, rounded));
 }
@@ -127,7 +129,7 @@ function computeCanvasFrame() {
 // The values of the ink look, or null for the classic hatching.
 const INK = readInkParams(searchParams);
 const CUBE_COUNT = resolveCubeCount();
-const scene = new Scene({ cubeCount: CUBE_COUNT, aspect: CANVAS_ASPECT, random: Seed.rand, distortion: INK?.inkSkew });
+const scene = new Scene({ pile: PILE, cubeCount: CUBE_COUNT, aspect: CANVAS_ASPECT, random: Seed.rand, distortion: INK?.inkSkew });
 
 // The live 3D view shows how the cubes fall. The drawing does not need it, so
 // release mode goes without where it would only cost time or cannot work at all.
@@ -269,6 +271,7 @@ const spawnTimeoutIds = [];
 if (RELEASE_MODE) {
   Seed.setFeatures({
     "Cube Count": CUBE_COUNT,
+    "Pile": PILE_NAME === "wide" ? "Wide" : "Middle",
   });
 }
 const RELEASE_MAX_STEPS_PER_FRAME = 12;
