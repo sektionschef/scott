@@ -2,7 +2,6 @@
 // and the rules that pick a tone for every side.
 
 import { sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
-import { polygonArea } from "./polygon.js";
 
 // Standard values of the classic hatching (?look=classic). Of these, the ink looks in
 // inkRules.js, one of which is the standard look, use only `hatchSeed`.
@@ -58,54 +57,32 @@ export const TONE_LEVELS = [
   { name: "darkest", minBrightness: 0, hatchMode: "cross", hatchSpacing: 3, circleSpacing: 3, edges: false },
 ];
 
-// Fewer tones that are further apart: a light, a medium and a dark side. They are levels of
-// the scale above with limits of their own, so that everything else can keep to that scale.
-const THREE_TONES = [
-  { level: 0, minBrightness: 0.75 },
-  { level: 2, minBrightness: 0.45 },
-  { level: 4, minBrightness: 0 },
-];
-const ALL_TONES = TONE_LEVELS.map(({ minBrightness }, level) => ({ level, minBrightness }));
+function levelFromBrightness(brightness) {
+  return TONE_LEVELS.findIndex(({ minBrightness }) => brightness >= minBrightness);
+}
 
 // Picks a level for every side and returns a Map from side to index in
 // TONE_LEVELS. The sides of one cube always get different levels, in the order of
-// their brightness, because that contrast makes the cube look solid. With `toneCount` 3, only
-// three levels are used. A distorted cube can show a narrow fourth side, which gets a level between them.
-export function assignToneLevels(sides, toneCount = TONE_LEVELS.length) {
+// their brightness, because that contrast makes the cube look solid.
+export function assignToneLevels(sides) {
   const levelBySide = new Map();
   for (const cubeIndex of new Set(sides.map((side) => side.target.cubeIndex))) {
     const pieces = sides.filter((side) => side.target.cubeIndex === cubeIndex);
-    const hasThreeTones = toneCount === THREE_TONES.length;
-    const tones = hasThreeTones ? THREE_TONES : ALL_TONES;
     // Several pieces of the same side share one brightness.
     const byBrightness = [...new Map(pieces.map((piece) => [piece.target.faceName, piece.brightness]))]
       .sort(([, a], [, b]) => b - a);
-    const extra = hasThreeTones && byBrightness.length > tones.length ? takeSmallest(byBrightness, pieces) : null;
-    const levels = byBrightness.map(([, brightness]) => tones.findIndex(({ minBrightness }) => brightness >= minBrightness));
+    const levels = byBrightness.map(([, brightness]) => levelFromBrightness(brightness));
     for (let i = 1; i < levels.length; i += 1) {
       levels[i] = Math.max(levels[i], levels[i - 1] + 1);
     }
-    // Move back up what ran past the darkest level; there are never more sides than tones.
+    // Move back up what ran past the darkest level; a camera sees at most three sides.
     for (let i = levels.length - 1; i >= 0; i -= 1) {
-      levels[i] = Math.min(levels[i], tones.length - levels.length + i);
+      levels[i] = Math.min(levels[i], TONE_LEVELS.length - levels.length + i);
     }
-    const levelByFace = new Map(byBrightness.map(([faceName], i) => [faceName, tones[levels[i]].level]));
-    if (extra) {
-      levelByFace.set(extra.faceName, extra.rank < 2 ? 1 : 3);
-    }
+    const levelByFace = new Map(byBrightness.map(([faceName], i) => [faceName, levels[i]]));
     pieces.forEach((piece) => levelBySide.set(piece, levelByFace.get(piece.target.faceName)));
   }
   return levelBySide;
-}
-
-// Removes the side with the smallest visible area from the list and returns its name and rank.
-function takeSmallest(byBrightness, pieces) {
-  const areas = byBrightness.map(([faceName]) => pieces
-    .filter((piece) => piece.target.faceName === faceName)
-    .reduce((sum, { polygon }) => sum + polygonArea(polygon), 0));
-  const rank = areas.indexOf(Math.min(...areas));
-  const [[faceName]] = byBrightness.splice(rank, 1);
-  return { faceName, rank };
 }
 
 // What the studio can tune: mode, spacings and colour of every level.

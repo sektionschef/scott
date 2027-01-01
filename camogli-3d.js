@@ -508,7 +508,7 @@ function selectedShadowStyle() {
 
 function buildLabStudioState(parsedScene) {
   const sides = [];
-  const levelBySide = assignToneLevels(parsedScene.faces, INK?.inkTones);
+  const levelBySide = assignToneLevels(parsedScene.faces);
   const { bins } = createDefaultBrightnessProfile();
   parsedScene.faces.forEach((face, index) => {
     const { hatchMode, hatchSpacing, circleSpacing, hatchColor } = bins[levelBySide.get(face)];
@@ -1062,7 +1062,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     if (!face) {
       return null;
     }
-    return assignToneLevels(labParsedScene.faces, INK?.inkTones).get(face);
+    return assignToneLevels(labParsedScene.faces).get(face);
   }
 
   function selectedFaceBinEntry(side) {
@@ -1078,7 +1078,7 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
     if (!labParsedScene?.faces || !labState?.studioState?.sides || !labState?.brightnessProfile?.bins) {
       return;
     }
-    const levelBySide = assignToneLevels(labParsedScene.faces, INK?.inkTones);
+    const levelBySide = assignToneLevels(labParsedScene.faces);
     for (const side of labState.studioState.sides) {
       if (side.target !== "face") {
         continue;

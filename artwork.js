@@ -96,7 +96,7 @@ export class Artwork {
     const background = measure("background", () => this.background.toSvgParts(width, height));
     const frame = buildSvgFrameParts(width, height, "artworkFrame", this.appearance);
     const noise = buildSvgNoiseLayer(width, height, "artwork", this.appearance);
-    const levelBySide = assignToneLevels(faces, this.ink?.inkTones);
+    const levelBySide = assignToneLevels(faces);
     const loosenessOf = this.ink?.inkFocus > 0 ? createLooseness(drawing, levelBySide) : null;
     const areas = measure("hatching", () => orderAreas(faces, shadows)
       .flatMap((area) => {

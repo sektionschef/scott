@@ -67,7 +67,7 @@ export class InkHatching {
     if (second) {
       svg += buildPaths(this.buildLayer(angle ? turned(-1) : crossed, second.coverage * spacing, 0), second.color, toneVariation);
     }
-    const layers = this.settings.width > 0 ? [this.buildLayer(createLines([a, b, c, d], shade, margin), this.settings.width)] : [];
+    const layers = [this.buildLayer(createLines([a, b, c, d], shade, margin), this.settings.width)];
     if (cross > 0 && !angle) {
       layers.push(this.buildLayer(crossed, cross));
     }

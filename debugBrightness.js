@@ -254,7 +254,7 @@ async function main() {
 
   details.textContent = "Computing the drawing. This takes a few seconds.";
   const { svg, drawing, look } = await runCollectorView();
-  const levelBySide = assignToneLevels(drawing.faces, look.ink?.inkTones);
+  const levelBySide = assignToneLevels(drawing.faces);
   const rows = (await measureTones(svg, drawing)).map((row, index) => (
     { ...row, index, group: row.area.layer === "shadow" ? SHADOW_GROUP : levelBySide.get(row.area) }
   ));

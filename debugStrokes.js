@@ -137,10 +137,8 @@ function drawStrokes() {
   const strokesSvg = (look, color) => {
     if (look.ink) {
       const settings = inkSideSettings(look.ink, look.ink.levels[2]);
-      // A level can consist of its crossing layer alone.
-      const width = settings.width || settings.cross;
       return withSeededMathRandom(look.hatching.hatchSeed, () => aims.map(([start, end]) => (
-        `<path d="${new InkStroke(start, end, width, width, settings).toPath()}" fill="${color || settings.color}" />`
+        `<path d="${new InkStroke(start, end, settings.width, settings.width, settings).toPath()}" fill="${color || settings.color}" />`
       )).join(""));
     }
     const { stroke } = hatchingSettings(look.brightnessProfile.bins[2], look.hatching);
