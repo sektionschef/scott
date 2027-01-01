@@ -21,11 +21,11 @@ export const STANDARD_PAPER = {
   wornSize: 520,
   wornSeed: 7,
   wornGrain: 1,
-  fibreAmount: 0.5,
+  fibreAmount: 0.3,
   fibreCount: 30000,
   fibreLength: 3.4,
   fibreSeed: 52,
-  speckCount: 110,
+  speckCount: 80,
 };
 
 // Everything that can be tuned, for the controls of the studio and the paper lab.
@@ -56,8 +56,8 @@ const CLOUD_OCTAVES = 2;
 const WORN = {
   // Clouds are wider than high, and blotches make their edges irregular.
   cloudRatio: 0.58,
-  cloudContrast: 2.3,
-  cloudOffset: -0.64,
+  cloudContrast: 3,
+  cloudOffset: -1.09,
   blotchSize: [60, 32],
   blotchContrast: 0.9,
   // Two sizes of grain, a little wider than high.
@@ -67,8 +67,8 @@ const WORN = {
   grainOffset: -0.9,
   // Opacity of clouds, of even grain and of the grain that grows with the clouds.
   clouds: 0.11,
-  evenGrain: 0.09,
-  cloudGrain: 0.15,
+  evenGrain: 0.06,
+  cloudGrain: 0.085,
 };
 // Most fibres are faint, few are strong: share of all fibres, opacity, line width.
 const FIBRE_KINDS = [
