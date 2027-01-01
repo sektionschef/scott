@@ -8,15 +8,15 @@
 
 // With this turn, the width of the box runs from left to right in the picture.
 const ACROSS_THE_PICTURE = 0.71;
-const WIDE_BOX = { width: 7.4, depth: 3.6, turn: ACROSS_THE_PICTURE };
 
 export const PILES = {
-  cubes: { count: 30, box: { width: 4.8, depth: 4.8, turn: 0 }, blockShare: 0 },
-  wide: { count: 30, box: WIDE_BOX, blockShare: 0 },
-  "wide-blocks": { count: 30, box: WIDE_BOX, blockShare: 0.35 },
+  // Only cubes, in the middle of the picture.
+  middle: { count: 30, box: { width: 4.8, depth: 4.8, turn: 0 }, blockShare: 0 },
+  // Cubes and blocks over the whole width of the picture.
+  wide: { count: 30, box: { width: 7.4, depth: 3.6, turn: ACROSS_THE_PICTURE }, blockShare: 0.35 },
 };
 // The pile of the artwork when the URL names none.
-export const STANDARD_PILE = "cubes";
+export const STANDARD_PILE = "middle";
 
 // The pile that ?pile=NAME asks for, or the standard one.
 export function readPile(searchParams) {

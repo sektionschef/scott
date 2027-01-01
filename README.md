@@ -60,13 +60,12 @@ The studio advances physics in real time, so the same hash can settle slightly d
 
 ## Pile
 
-`PILES` in `pileRules.js` holds what falls into the invisible box and how the box stands; `STANDARD_PILE` names the one in use. `?pile=NAME` tries another one in the collector view, the studio and the debug pages. Every entry gives every hash another pile.
+`?pile=` switches between two piles, in the collector view, the studio and the debug pages. `PILES` in `pileRules.js` holds their values, and `STANDARD_PILE` names the one in use without the parameter. The same hash gives a different pile in each.
 
-| Name | Effect |
+| Parameter | Pile |
 |---|---|
-| `cubes` (standard) | 30 cubes in a square box that shows the camera a corner |
-| `wide` | 30 cubes in a wide box that is turned to run from left to right in the picture, so that the pile fills the 16:9 format |
-| `wide-blocks` | the same box, and about a third of the cubes are blocks with unequal edges (`blockShare`) |
+| `?pile=middle` (standard) | 30 cubes in the middle of the picture. They fall into a square box that shows the camera a corner |
+| `?pile=wide` | 30 pieces over the whole 16:9 picture, about a third of them blocks with unequal edges (`blockShare`) and the rest cubes. The box is wide and turned, so that it runs from left to right in the picture |
 
 A block has the volume of the cube it replaces. Which cubes become blocks, and their proportions, follow from the hash (`isBlock` and `createBlockSize` in `sceneGeometry.js`) without a call of `Seed.rand`. `inkSkew` distorts blocks like cubes.
 
