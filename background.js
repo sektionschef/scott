@@ -4,7 +4,7 @@
 // The noise only adds faint marks around a clear sheet. It never lays a veil over
 // the drawing, so the paper stays as light as `paperColor`.
 
-import { sanitizeHexColor } from "./drawingUtils.js";
+import { createMulberry32, sanitizeHexColor } from "./drawingUtils.js";
 
 // Standard paper look.
 export const STANDARD_PAPER = {
@@ -17,14 +17,15 @@ export const STANDARD_PAPER = {
   cloudAmount: 0.035,
   cloudSize: 65,
   cloudSeed: 688,
-  reliefAmount: 0,
-  reliefSize: 7,
-  reliefSeed: 311,
+  feltAmount: 0,
+  feltSize: 6,
+  feltSeed: 311,
   unevenness: 0,
   fibreAmount: 0,
-  fibreCount: 500,
-  fibreLength: 26,
+  fibreCount: 4000,
+  fibreLength: 8,
   fibreSeed: 52,
+  speckCount: 0,
 };
 
 // Everything that can be tuned, for the controls of the studio and the paper lab.
@@ -38,24 +39,25 @@ export const PAPER_CONTROLS = [
   { key: "cloudAmount", label: "Cloud strength", min: 0, max: 0.5, step: 0.005, digits: 3 },
   { key: "cloudSize", label: "Cloud size (px)", min: 20, max: 800, step: 5, digits: 0 },
   { key: "cloudSeed", label: "Cloud seed", min: 1, max: 9999, step: 1, digits: 0 },
-  { key: "reliefAmount", label: "Relief strength", min: 0, max: 1, step: 0.01, digits: 2 },
-  { key: "reliefSize", label: "Relief size (px)", min: 2, max: 40, step: 0.5, digits: 1 },
-  { key: "reliefSeed", label: "Relief seed", min: 1, max: 9999, step: 1, digits: 0 },
-  { key: "unevenness", label: "Relief differs across the sheet", min: 0, max: 1, step: 0.05, digits: 2 },
+  { key: "feltAmount", label: "Felt strength", min: 0, max: 1, step: 0.01, digits: 2 },
+  { key: "feltSize", label: "Felt size (px)", min: 2, max: 40, step: 0.5, digits: 1 },
+  { key: "feltSeed", label: "Felt seed", min: 1, max: 9999, step: 1, digits: 0 },
+  { key: "unevenness", label: "Felt differs across the sheet", min: 0, max: 1, step: 0.05, digits: 2 },
   { key: "fibreAmount", label: "Fibre strength", min: 0, max: 1, step: 0.01, digits: 2 },
-  { key: "fibreCount", label: "Number of fibres", min: 0, max: 3000, step: 50, digits: 0 },
-  { key: "fibreLength", label: "Fibre length (px)", min: 4, max: 120, step: 1, digits: 0 },
-  { key: "fibreSeed", label: "Fibre seed", min: 1, max: 9999, step: 1, digits: 0 },
+  { key: "fibreCount", label: "Number of fibres", min: 0, max: 12000, step: 100, digits: 0 },
+  { key: "fibreLength", label: "Fibre length (px)", min: 2, max: 80, step: 1, digits: 0 },
+  { key: "fibreSeed", label: "Seed of fibres and specks", min: 1, max: 9999, step: 1, digits: 0 },
+  { key: "speckCount", label: "Number of specks", min: 0, max: 1000, step: 10, digits: 0 },
 ];
 
 const GRAIN_OCTAVES = 2;
 const CLOUD_OCTAVES = 2;
-const RELIEF_OCTAVES = 3;
-// Size of the regions in which the relief is stronger or weaker.
+const FELT_OCTAVES = 4;
+// Spreads the sum of three noise channels over the range 0 to 1.
+const FELT_GAIN = 1.2;
+// Size of the regions in which the felt is stronger or weaker.
 const UNEVEN_SIZE = 180;
-// The slope of the relief is small compared to its height; this factor brings the
-// steepest places near the full strength.
-const RELIEF_GAIN = 5;
+const FIBRE_FLATNESS = 0.5;
 // Noise values lie around 0.5 and rarely leave 0.25 to 0.75. This factor spreads
 // the upper half over the range 0 to 1, so an amount is about the opacity of the
 // strongest marks.
@@ -75,7 +77,7 @@ export class Background {
   // SVG parts for an image of this size:
   // - defs: filter of the texture
   // - paper: the plain sheet, below the drawing
-  // - texture: grain and clouds without the sheet, on top of the drawing
+  // - texture: clouds, felt, grain and fibres without the sheet, on top of the drawing
   toSvgParts(width, height) {
     const area = `x="0" y="0" width="${width}" height="${height}"`;
     const paper = `<rect ${area} fill="${this.color}" />`;
@@ -91,11 +93,11 @@ export class Background {
     };
   }
 
-  // Clouds at the bottom, then the relief, then dark grain, then specks of bare paper. Grain and
-  // specks use the two halves of the same noise. Noise is the expensive part of
-  // the image, so a layer without strength is left out.
+  // Clouds at the bottom, then the felt, then dark grain, then specks of bare paper.
+  // Grain and bare specks use the two halves of the same noise. Noise is the
+  // expensive part of the image, so a layer without strength is left out.
   buildMarks() {
-    const { paperColor, tintColor, grainAmount, grainSize, grainSeed, toothAmount, cloudAmount, cloudSize, cloudSeed, reliefAmount, reliefSize, reliefSeed, unevenness } = this.options;
+    const { paperColor, tintColor, grainAmount, grainSize, grainSeed, toothAmount, cloudAmount, cloudSize, cloudSeed, feltAmount, feltSize, feltSeed, unevenness } = this.options;
     let primitives = "";
     const layers = [];
     if (cloudAmount > 0) {
@@ -103,9 +105,9 @@ export class Background {
         + buildMarksFromNoise("cloudNoise", "clouds", tintColor, cloudAmount);
       layers.push("clouds");
     }
-    if (reliefAmount > 0) {
-      primitives += buildRelief(tintColor, reliefAmount, reliefSize, reliefSeed, unevenness);
-      layers.push("relief");
+    if (feltAmount > 0) {
+      primitives += buildFelt(tintColor, feltAmount, feltSize, feltSeed, unevenness);
+      layers.push("felt");
     }
     if (grainAmount > 0 || toothAmount > 0) {
       primitives += buildNoise("grainNoise", grainSize, GRAIN_OCTAVES, grainSeed);
@@ -124,25 +126,28 @@ export class Background {
     return `${primitives}<feMerge>${layers.map((name) => `<feMergeNode in="${name}" />`).join("")}</feMerge>`;
   }
 
-  // Short curved hairs, half of them darker and half lighter than the sheet. They
-  // are lines and no noise, so they look the same in every browser.
+  // Short curled hairs and small specks, darker than the sheet. They are lines and
+  // no noise, so they look the same in every browser.
   buildFibres(width, height) {
-    const { tintColor, fibreAmount, fibreCount, fibreLength, fibreSeed } = this.options;
-    if (fibreAmount <= 0 || fibreCount <= 0) {
+    const { tintColor, fibreAmount, fibreCount, fibreLength, fibreSeed, speckCount } = this.options;
+    if (fibreAmount <= 0) {
       return "";
     }
-    const random = createRandom(fibreSeed);
-    const paths = { [tintColor]: "", "#ffffff": "" };
+    const random = createMulberry32(fibreSeed);
+    const start = () => `M${Math.round(random() * width)} ${Math.round(random() * height)}`;
+    const shift = (length) => Math.round((random() - 0.5) * length * 20) / 10;
+    let hairs = "";
     for (let i = 0; i < fibreCount; i += 1) {
-      const color = i % 2 === 0 ? tintColor : "#ffffff";
-      const length = fibreLength * (0.4 + 1.2 * random());
-      const offset = () => Math.round((random() - 0.5) * length * 2);
-      paths[color] += `M${Math.round(random() * width)} ${Math.round(random() * height)}q${offset()} ${offset()} ${offset()} ${offset()}`;
+      // Many short hairs and few long ones, lying rather along the sheet than across.
+      const length = fibreLength * (0.3 + 1.7 * random() * random());
+      hairs += `${start()}q${shift(length)} ${shift(length * FIBRE_FLATNESS)} ${shift(length * 2)} ${shift(length * 2 * FIBRE_FLATNESS)}`;
     }
-    const lines = Object.entries(paths)
-      .map(([color, d]) => `<path d="${d}" stroke="${color}" />`)
-      .join("");
-    return `<g id="paperFibres" fill="none" stroke-width="0.7" stroke-linecap="round" opacity="${fibreAmount}" pointer-events="none">${lines}</g>`;
+    let specks = "";
+    for (let i = 0; i < speckCount; i += 1) {
+      specks += `${start()}h.1`;
+    }
+    return `<g id="paperFibres" fill="none" stroke="${tintColor}" stroke-linecap="round" opacity="${fibreAmount}" pointer-events="none">`
+      + `<path d="${hairs}" stroke-width="0.7" /><path d="${specks}" stroke-width="1.8" /></g>`;
   }
 }
 
@@ -163,48 +168,38 @@ function buildNoise(result, size, octaves, seed) {
   return `<feTurbulence type="fractalNoise" baseFrequency="${Number((1 / size).toFixed(5))}" numOctaves="${octaves}" seed="${Math.round(seed)}" result="${result}" />`;
 }
 
-// Bumps lit from the upper left: the height minus the height one step away is the
-// slope. Slopes away from the light get the tint, slopes towards it get white.
-// Plain arithmetic, because the lighting filters of the browsers differ.
-function buildRelief(color, amount, size, seed, unevenness) {
-  // A step that grows with the bumps keeps the slope equally strong at every size.
-  const step = Number((size / 5).toFixed(2));
-  const gain = Number((amount * RELIEF_GAIN).toFixed(3));
-  const toAlpha = (input, result) => `<feColorMatrix in="${input}" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0" result="${result}" />`;
-  let svg = buildNoise("reliefNoise", size, RELIEF_OCTAVES, seed)
-    + toAlpha("reliefNoise", "height")
-    + `<feOffset in="height" dx="${step}" dy="${step}" result="heightBeside" />`;
-  const sides = [["reliefDark", "height", "heightBeside", color], ["reliefLight", "heightBeside", "height", "#ffffff"]];
-  for (const [result, from, minus, paint] of sides) {
-    svg += `<feComposite in="${from}" in2="${minus}" operator="arithmetic" k2="${gain}" k3="${-gain}" result="${result}Slope" />`
-      + `<feFlood flood-color="${paint}" /><feComposite operator="in" in2="${result}Slope" result="${result}" />`;
-  }
-  svg += `<feMerge result="relief"><feMergeNode in="reliefDark" /><feMergeNode in="reliefLight" /></feMerge>`;
+// Flat felt: a soft tint that gets stronger and weaker everywhere, without clear
+// places between its marks. It only darkens, because light marks would also lie on
+// the strokes and make them grey. With `unevenness` it is weaker in some large soft
+// regions than in others.
+function buildFelt(color, amount, size, seed, unevenness) {
+  // The sum of three independent channels hides the grid that the noise is built on.
+  const slope = Number((amount * FELT_GAIN).toFixed(3));
+  const base = Number((amount * (0.5 - 1.5 * FELT_GAIN)).toFixed(3));
+  let svg = buildNoise("feltNoise", size, FELT_OCTAVES, seed)
+    + `<feColorMatrix in="feltNoise" type="matrix" values="${colorRows(color)} ${slope} ${slope} ${slope} 0 ${base}" result="felt" />`;
   if (unevenness > 0) {
-    // Opacity between 1 - unevenness and 1, in large soft regions.
+    const unevenSlope = Number((unevenness * 3).toFixed(3));
+    const unevenBase = Number((1 - unevenness * 2).toFixed(3));
     svg += buildNoise("unevenNoise", UNEVEN_SIZE, 2, seed + 1)
-      + `<feColorMatrix in="unevenNoise" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${Number((unevenness * 3).toFixed(3))} 0 0 0 ${Number((1 - unevenness * 2).toFixed(3))}" result="uneven" />`
-      + `<feComposite in="relief" in2="uneven" operator="in" result="relief" />`;
+      + `<feColorMatrix in="unevenNoise" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${unevenSlope} 0 0 0 ${unevenBase}" result="uneven" />`
+      + `<feComposite in="felt" in2="uneven" operator="in" result="felt" />`;
   }
   return svg;
-}
-
-// Numbers from 0 to 1 that depend only on the seed. Separate from Math.random and
-// from Seed.rand, so that the paper never changes the strokes or the pile.
-function createRandom(seed) {
-  let state = Math.round(seed);
-  return () => {
-    state = (state * 48271) % 2147483647;
-    return state / 2147483647;
-  };
 }
 
 // Paints one colour whose opacity follows the noise: where it is above its middle
 // value for a positive amount, below it for a negative one, and nothing elsewhere.
 function buildMarksFromNoise(noise, result, color, amount) {
-  const [red, green, blue] = [1, 3, 5].map((start) => Number((parseInt(color.slice(start, start + 2), 16) / 255).toFixed(3)));
   const slope = Number((amount * NOISE_GAIN).toFixed(3));
-  return `<feColorMatrix in="${noise}" type="matrix" values="0 0 0 0 ${red} 0 0 0 0 ${green} 0 0 0 0 ${blue} 0 0 0 ${slope} ${-slope / 2}" result="${result}" />`;
+  return `<feColorMatrix in="${noise}" type="matrix" values="${colorRows(color)} 0 0 0 ${slope} ${-slope / 2}" result="${result}" />`;
+}
+
+// The first three rows of a colour matrix that replaces every colour by this one.
+function colorRows(color) {
+  return [1, 3, 5]
+    .map((start) => `0 0 0 0 ${Number((parseInt(color.slice(start, start + 2), 16) / 255).toFixed(3))}`)
+    .join(" ");
 }
 
 // The paper options as the URL parameter `preset`, which the collector view, the

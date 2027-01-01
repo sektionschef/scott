@@ -128,7 +128,8 @@ The settings are in the address of the page: the name of the look and its values
 
 Open `debugPaperBackground.html`. It draws the background without cubes, with the code of the collector view.
 
-- "Separate layers" shows paper colour, clouds, grain and the specks of paper in the strokes one by one, exaggerated so that faint layers can be judged.
+- "Separate layers" shows paper colour, clouds, grain, the specks of paper in the strokes, felt and fibres one by one, exaggerated so that faint layers can be judged.
+- "Start from fibres" and "Start from felt" load two other papers. Felt and fibres are switched off in the standard.
 - "Show cubes" loads the collector view once and then redraws it on the paper you tune. Add `&hash=0x...` to the address for another pile.
 - "Measured" compares the paper colour you set with the average colour that is drawn. They should be close; a large gap means that the noise darkens the paper.
 - The settings are in the address of the page. The links to the collector view and the studio pass them on as `preset`. To make them the standard, paste the values from "Copy values" into `STANDARD_PAPER` in `background.js`.

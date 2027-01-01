@@ -9,6 +9,17 @@ const WIDTH = 1600;
 const HEIGHT = 900;
 // Grain is too fine to be seen on a scaled image, so its layers show a detail.
 const DETAIL = { width: 400, height: 225 };
+// Papers to start from. Values that are missing here are those of the standard.
+const VARIANTS = {
+  startFibres: {
+    grainAmount: 0, toothAmount: 0.14, cloudAmount: 0.025, cloudSize: 260, feltAmount: 0.12, feltSize: 4,
+    unevenness: 0.4, fibreAmount: 0.25, fibreCount: 12000, fibreLength: 5, speckCount: 150,
+  },
+  startFelt: {
+    grainAmount: 0, toothAmount: 0.14, cloudAmount: 0.035, cloudSize: 260, feltAmount: 0.13, feltSize: 5.5,
+    unevenness: 0.5, fibreAmount: 0.1, fibreCount: 3000, fibreLength: 7, speckCount: 30,
+  },
+};
 const EMPTY_DRAWING = { width: WIDTH, height: HEIGHT, faces: [], shadows: [] };
 const SAMPLE_HASH = "0x680f6a3126a1e6994f73c2d5849aeaf8d5d2a56eeebc3203571a52106258e3e5";
 
@@ -78,13 +89,13 @@ function toImageUrl(svg) {
 
 function renderLayers() {
   const factor = Number(byId("exaggeration").value);
-  const off = { grainAmount: 0, toothAmount: 0, cloudAmount: 0, reliefAmount: 0, fibreAmount: 0 };
+  const off = { grainAmount: 0, toothAmount: 0, cloudAmount: 0, feltAmount: 0, fibreAmount: 0 };
   const layers = [
     ["Paper colour", buildBackgroundSvg({ ...options, ...off })],
     [`Clouds, x ${factor}`, buildBackgroundSvg({ ...options, ...off, cloudAmount: options.cloudAmount * factor })],
     [`Grain, x ${factor}, detail`, buildBackgroundSvg({ ...options, ...off, grainAmount: options.grainAmount * factor }, DETAIL)],
     [`Paper showing through strokes, x ${factor}, detail on black`, buildBackgroundSvg({ ...options, ...off, toothAmount: options.toothAmount * factor }, DETAIL, "#151515")],
-    [`Relief, x ${factor}, detail`, buildBackgroundSvg({ ...options, ...off, reliefAmount: options.reliefAmount * factor }, DETAIL)],
+    [`Felt, x ${factor}, detail`, buildBackgroundSvg({ ...options, ...off, feltAmount: options.feltAmount * factor }, DETAIL)],
     [`Fibres, x ${factor}, detail`, buildBackgroundSvg({ ...options, ...off, fibreAmount: options.fibreAmount * factor }, DETAIL)],
   ];
   byId("layersView").innerHTML = layers
@@ -197,6 +208,9 @@ byId("toggleCubes").addEventListener("click", () => {
 });
 byId("exaggeration").addEventListener("input", requestRender);
 byId("resetValues").addEventListener("click", () => setOptions(STANDARD_PAPER));
+for (const [id, values] of Object.entries(VARIANTS)) {
+  byId(id).addEventListener("click", () => setOptions({ ...STANDARD_PAPER, paperColor: options.paperColor, ...values }));
+}
 byId("copyValues").addEventListener("click", async () => {
   const lines = Object.entries(options).map(([key, value]) => `  ${key}: ${JSON.stringify(value)},`);
   const text = `{\n${lines.join("\n")}\n}`;
