@@ -96,7 +96,7 @@ export class Artwork {
     const background = measure("background", () => this.background.toSvgParts(width, height));
     const frame = buildSvgFrameParts(width, height, "artworkFrame", this.appearance);
     const noise = buildSvgNoiseLayer(width, height, "artwork", this.appearance);
-    const levelBySide = assignToneLevels(faces);
+    const levelBySide = assignToneLevels(faces, this.ink?.inkTones);
     const loosenessOf = this.ink?.inkFocus > 0 ? createLooseness(drawing, levelBySide) : null;
     const areas = measure("hatching", () => orderAreas(faces, shadows)
       .map((area) => area.toSvg(this.lookOf(area, levelBySide, loosenessOf), buildSelectionOverlay(area, selection)))
@@ -108,7 +108,7 @@ export class Artwork {
   }
 
   lookOf(area, levelBySide, loosenessOf) {
-    const look = area.layer === "shadow" ? this.shadowLook(area) : this.sideLook(levelBySide.get(area));
+    const look = area.layer === "shadow" ? this.shadowLook(area, levelBySide) : this.sideLook(levelBySide.get(area));
     return loosenessOf && look.ink
       ? { ...look, ink: focusSettings(look.ink, this.ink.inkFocus, loosenessOf(area)) }
       : look;
@@ -126,9 +126,10 @@ export class Artwork {
     return { fill, hatching: hatchingSettings(row, this.hatching) };
   }
 
-  shadowLook(shadow) {
+  shadowLook(shadow, levelBySide) {
     if (this.shadowStyle === "strokes") {
-      return { ink: inkShadowSettings(this.ink || createInkValues(DEFAULT_SHADOW_LOOK)) };
+      const side = [...levelBySide.keys()].find((face) => face.liesOnSameSurface(shadow));
+      return { ink: inkShadowSettings(this.ink || createInkValues(DEFAULT_SHADOW_LOOK), side ? levelBySide.get(side) : null) };
     }
     if (this.shadowStyle !== "hatch") {
       const fills = SHADOW_FILLS[this.shadowStyle];

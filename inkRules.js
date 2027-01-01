@@ -33,6 +33,8 @@ const LINE_VALUES = {
   inkAngle: 0,
   inkFocus: 0,
   inkSkew: 0,
+  inkShadowStep: 0,
+  inkTones: 5,
   inkSecondColor: "#34597ae6",
   levels: LINE_LEVELS,
   shadow: { width: 3, spacing: 3.2, cross: 0 },
@@ -61,6 +63,25 @@ const LAYERS = {
   ],
   shadow: { width: 2.1, spacing: 3.6, cross: 1.3, layers: 1 },
 };
+const LAYERS_DISTORTED = { ...HAND_OPEN_BLUE, ...LAYERS, inkSkew: 0.2 };
+// The changes that make the sides easier to tell apart.
+const DEEP_SHADOWS = {
+  inkShadowStep: 0.4,
+  inkSecond: 0.95,
+  inkSecondColor: "#234d7af2",
+  shadow: { width: 3, spacing: 3.6, cross: 2.2, layers: 1 },
+};
+// Only the levels 1, 3 and 5 are in use with three tones; the others serve cubes that show four sides.
+const THREE_TONES = {
+  inkTones: 3,
+  levels: [
+    LINE_LEVELS[0],
+    { width: 0.8, spacing: 6, cross: 0.6, outline: true, layers: 1 },
+    { width: 1.1, spacing: 5, cross: 0.8, outline: false, layers: 1 },
+    { width: 2, spacing: 5, cross: 1.3, outline: false, layers: 1 },
+    { width: 3, spacing: 5, cross: 2.1, outline: false, layers: 2 },
+  ],
+};
 const FOCUS = { inkFocus: 0.8 };
 // What `inkFocus` changes at its largest value, in the focus and far away from it: factors
 // for the distance of the strokes, the tone, the outline and the unsteadiness of the hand,
@@ -76,7 +97,7 @@ const OPEN_BY_LEVEL = [1, 0.5, 0, 0, 0];
 
 export const CLASSIC_LOOK = "classic";
 // The look of the artwork when the URL names none.
-export const STANDARD_LOOK = "layers-distorted";
+export const STANDARD_LOOK = "three-tones";
 
 export const INK_LOOKS = {
   lines: { title: "Lines", values: LINE_VALUES },
@@ -88,7 +109,9 @@ export const INK_LOOKS = {
   "hand-open": { title: "Hand and empty sides", values: { ...GRADIENT_VALUES, ...HAND, ...HAND_SHADOW, ...OPEN } },
   "hand-open-blue": { title: "Hand, empty sides and blue", values: HAND_OPEN_BLUE },
   layers: { title: "Tones in layers", values: { ...HAND_OPEN_BLUE, ...LAYERS } },
-  "layers-distorted": { title: "Tones in layers, distorted cubes", values: { ...HAND_OPEN_BLUE, ...LAYERS, inkSkew: 0.2 } },
+  "layers-distorted": { title: "Tones in layers, distorted cubes", values: LAYERS_DISTORTED },
+  "deep-shadows": { title: "Darker shadows", values: { ...LAYERS_DISTORTED, ...DEEP_SHADOWS } },
+  "three-tones": { title: "Three tones and darker shadows", values: { ...LAYERS_DISTORTED, ...DEEP_SHADOWS, ...THREE_TONES } },
   focus: { title: "Focal point", values: { ...HAND_OPEN_BLUE, ...FOCUS } },
   "layers-focus": { title: "Layers and focal point", values: { ...HAND_OPEN_BLUE, ...LAYERS, ...FOCUS } },
   dashes: {
@@ -126,6 +149,8 @@ export const INK_CONTROLS = [
   { key: "inkAngle", label: "Angle between layers (degrees), 0 for a right angle", min: 0, max: 60, step: 1, digits: 0 },
   { key: "inkFocus", label: "Focal point (fine there, loose further out)", min: 0, max: 1, step: 0.05, digits: 2 },
   { key: "inkSkew", label: "Distortion of the cubes (share of an edge)", min: 0, max: 0.3, step: 0.01, digits: 2 },
+  { key: "inkTones", label: "Tones of the sides, 5 or 3", min: 3, max: 5, step: 2, digits: 0 },
+  { key: "inkShadowStep", label: "Shadows follow the tone of the side", min: 0, max: 0.8, step: 0.05, digits: 2 },
   { key: "inkGradient", label: "Gradient within a side", min: 0, max: 0.9, step: 0.05, digits: 2 },
   { key: "inkFade", label: "Shadows fade with distance", min: 0, max: 0.8, step: 0.05, digits: 2 },
   { key: "inkDash", label: "Length of the dashes (px), 0 for whole lines", min: 0, max: 60, step: 1, digits: 0 },
@@ -208,9 +233,16 @@ export function inkSideSettings(values, row) {
   return { ...inkStrokeSettings(values, row), open, outline: row.outline ? values.inkOutline : 0, fade: 0 };
 }
 
-export function inkShadowSettings(values) {
+// `level` is the tone level of the side that the shadow falls on, null on the floor.
+export function inkShadowSettings(values, level = null) {
   const second = values.inkSecond > 0 ? { color: values.inkSecondColor, coverage: values.inkSecond } : null;
-  return { ...inkStrokeSettings(values, values.shadow), second, outline: 0, gradient: 0, toneVariation: values.inkTone * SHADOW_TONE_SHARE };
+  // From the lightest to the darkest level, shadows get heavier, so that sides in the shadow
+  // still differ. On the floor they keep their weight.
+  const middle = (values.levels.length - 1) / 2;
+  const weight = level === null ? 1 : 1 + values.inkShadowStep * (level / middle - 1);
+  const { width, cross } = values.shadow;
+  const row = { ...values.shadow, width: width * weight, cross: cross * weight };
+  return { ...inkStrokeSettings(values, row), second, outline: 0, gradient: 0, toneVariation: values.inkTone * SHADOW_TONE_SHARE };
 }
 
 // The settings of an area with the focal point. `looseness` is 0 in the focus and 1 far away.
