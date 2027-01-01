@@ -1,23 +1,23 @@
 // The paper that the drawing lies on: a plain sheet, and a texture of noise that
 // covers the finished drawing, so that paper, cubes and strokes share one surface.
 //
-// The noise only adds faint marks around a clear sheet. It never lays a veil over
-// the drawing, so the paper stays as light as `paperColor`.
+// The texture only darkens the sheet and adds specks of bare paper to the strokes. It
+// never lays a light veil over the drawing, so the strokes stay dark.
 
 import { createMulberry32, sanitizeHexColor } from "./drawingUtils.js";
 
 // Standard paper look.
 export const STANDARD_PAPER = {
   paperColor: "#f2f0e9",
-  tintColor: "#4a4238",
-  grainAmount: 0.13,
+  tintColor: "#35271b",
+  grainAmount: 0,
   grainSize: 2.5,
   grainSeed: 1079,
-  toothAmount: 0.21,
-  cloudAmount: 0.035,
+  toothAmount: 0.14,
+  cloudAmount: 0,
   cloudSize: 65,
   cloudSeed: 688,
-  wornAmount: 0,
+  wornAmount: 1,
   wornSize: 520,
   wornSeed: 7,
   wornGrain: 1,

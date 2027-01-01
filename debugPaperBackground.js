@@ -11,7 +11,7 @@ const HEIGHT = 900;
 const DETAIL = { width: 400, height: 225 };
 // Papers to start from. Values that are missing here are those of the standard.
 const VARIANTS = {
-  startWorn: { grainAmount: 0, toothAmount: 0.14, cloudAmount: 0, tintColor: "#35271b", wornAmount: 1 },
+  startEvenGrain: { grainAmount: 0.13, toothAmount: 0.21, cloudAmount: 0.035, tintColor: "#4a4238", wornAmount: 0 },
 };
 const EMPTY_DRAWING = { width: WIDTH, height: HEIGHT, faces: [], shadows: [] };
 const SAMPLE_HASH = "0x680f6a3126a1e6994f73c2d5849aeaf8d5d2a56eeebc3203571a52106258e3e5";
