@@ -11,14 +11,7 @@ const HEIGHT = 900;
 const DETAIL = { width: 400, height: 225 };
 // Papers to start from. Values that are missing here are those of the standard.
 const VARIANTS = {
-  startFibres: {
-    grainAmount: 0, toothAmount: 0.14, cloudAmount: 0.025, cloudSize: 260, feltAmount: 0.12, feltSize: 4,
-    unevenness: 0.4, fibreAmount: 0.25, fibreCount: 12000, fibreLength: 5, speckCount: 150,
-  },
-  startFelt: {
-    grainAmount: 0, toothAmount: 0.14, cloudAmount: 0.035, cloudSize: 260, feltAmount: 0.13, feltSize: 5.5,
-    unevenness: 0.5, fibreAmount: 0.1, fibreCount: 3000, fibreLength: 7, speckCount: 30,
-  },
+  startWorn: { grainAmount: 0, toothAmount: 0.14, cloudAmount: 0, tintColor: "#35271b", wornAmount: 1 },
 };
 const EMPTY_DRAWING = { width: WIDTH, height: HEIGHT, faces: [], shadows: [] };
 const SAMPLE_HASH = "0x680f6a3126a1e6994f73c2d5849aeaf8d5d2a56eeebc3203571a52106258e3e5";
@@ -89,14 +82,14 @@ function toImageUrl(svg) {
 
 function renderLayers() {
   const factor = Number(byId("exaggeration").value);
-  const off = { grainAmount: 0, toothAmount: 0, cloudAmount: 0, feltAmount: 0, fibreAmount: 0 };
+  const off = { grainAmount: 0, toothAmount: 0, cloudAmount: 0, wornAmount: 0 };
   const layers = [
     ["Paper colour", buildBackgroundSvg({ ...options, ...off })],
     [`Clouds, x ${factor}`, buildBackgroundSvg({ ...options, ...off, cloudAmount: options.cloudAmount * factor })],
     [`Grain, x ${factor}, detail`, buildBackgroundSvg({ ...options, ...off, grainAmount: options.grainAmount * factor }, DETAIL)],
     [`Paper showing through strokes, x ${factor}, detail on black`, buildBackgroundSvg({ ...options, ...off, toothAmount: options.toothAmount * factor }, DETAIL, "#151515")],
-    [`Felt, x ${factor}, detail`, buildBackgroundSvg({ ...options, ...off, feltAmount: options.feltAmount * factor }, DETAIL)],
-    [`Fibres, x ${factor}, detail`, buildBackgroundSvg({ ...options, ...off, fibreAmount: options.fibreAmount * factor }, DETAIL)],
+    ["Worn paper, as set", buildBackgroundSvg({ ...options, ...off, wornAmount: options.wornAmount })],
+    ["Worn paper, as set, detail", buildBackgroundSvg({ ...options, ...off, wornAmount: options.wornAmount }, DETAIL)],
   ];
   byId("layersView").innerHTML = layers
     .map(([caption, svg]) => `<figure><img alt="" src="${toImageUrl(svg)}" /><figcaption>${caption}</figcaption></figure>`)
