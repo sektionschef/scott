@@ -372,19 +372,26 @@ export class Scene {
     const sides = measure("visibility", () => findVisibleSides(this, width, height));
     const surfaces = buildSurfaces(this, width, height);
     const floorSurface = surfaces.floor();
-    const surfaceUnder = ({ kind, cubeIndex, faceName }) => (kind === "floor"
-      ? floorSurface
-      : surfaces.shadowOnSide(sides.find((side) => side.cubeIndex === cubeIndex && side.faceName === faceName)));
+    const allOutlines = sides.map(({ screenPoints }) => screenPoints);
+    const sideUnder = ({ cubeIndex, faceName }) => sides.find((side) => side.cubeIndex === cubeIndex && side.faceName === faceName);
+    const groundOf = ({ target }) => {
+      if (target.kind === "floor") {
+        return { surface: floorSurface, covers: allOutlines };
+      }
+      const ground = sideUnder(target);
+      const neighbours = sides.filter((side) => side.cubeIndex === ground.cubeIndex && side !== ground);
+      return { surface: surfaces.shadowOnSide(ground), covers: ground.covers, neighbours: neighbours.map(({ screenPoints }) => screenPoints) };
+    };
     const pieces = sides.flatMap((side) => side.clippedScreenPolygons
       .map(sanitizeScreenPolygon)
       .filter(Boolean)
-      .map((polygon) => ({ ...side, polygon, surface: surfaces.side(side) })));
+      .map((polygon) => ({ ...side, polygon, surface: surfaces.side(side, sides) })));
     const shadows = measure("shadows", () => buildSceneShadows(this, width, height, sides));
     return {
       width,
       height,
       faces: pieces.map((piece, index) => Area.side(piece, index)),
-      shadows: shadows.map((shadow, index) => Area.shadow({ ...shadow, surface: surfaceUnder(shadow.target) }, index)),
+      shadows: shadows.map((shadow, index) => Area.shadow({ ...shadow, ...groundOf(shadow) }, index)),
     };
   }
 }

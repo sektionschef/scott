@@ -21,15 +21,16 @@ const MIN_OVERLAP_PX = 0.01;
 // All visible cube sides, in drawing order: a side comes after every side that it
 // covers. `clippedScreenPolygons` are the parts that no other side covers. `perfectPoints` are
 // the corners that the side has on a cube without distortion; the hatching keeps to them.
+// `covers` are the outlines of the sides in front of it.
 export function findVisibleSides(scene, width, height) {
   const sides = collectSidesFacingCamera(scene, width, height);
   const coveredBy = findCoveringSides(sides, scene.camera, width, height);
   return orderFromBackToFront(sides, coveredBy).flatMap((side) => {
-    const covers = coveredBy.get(side).map(({ screenPoints }) => pointsToPcPolygon(screenPoints));
+    const covers = coveredBy.get(side).map(({ screenPoints }) => screenPoints);
     const outline = pointsToPcPolygon(side.screenPoints);
-    const clippedScreenPolygons = multiPolygonToScreenPolygons(covers.length > 0 ? clipPolygons("difference", outline, ...covers) : outline);
+    const clippedScreenPolygons = multiPolygonToScreenPolygons(covers.length > 0 ? clipPolygons("difference", outline, ...covers.map(pointsToPcPolygon)) : outline);
     return clippedScreenPolygons.length > 0
-      ? [{ ...side, brightness: sideBrightness(side, scene.lights.key), clippedScreenPolygons }]
+      ? [{ ...side, brightness: sideBrightness(side, scene.lights.key), covers, clippedScreenPolygons }]
       : [];
   });
 }
