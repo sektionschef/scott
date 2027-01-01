@@ -14,12 +14,11 @@ import { buildSceneShadows, floorShadowPoints } from "./dropShadows.js";
 import { fitCameraPosition } from "./framing.js";
 import { findHangingCubes } from "./hangingCubes.js";
 import { portableCos, portableSin } from "./portableMath.js";
-import { createCubeShape, CUBE_EDGE_PAIRS, CUBE_FACE_DEFS, cubeWorldVertices, FLOOR_HALF_SIZE } from "./sceneGeometry.js";
+import { createBlockSize, createCubeShape, isBlock, CUBE_EDGE_PAIRS, CUBE_FACE_DEFS, cubeWorldVertices, FLOOR_HALF_SIZE } from "./sceneGeometry.js";
 import { buildSurfaces } from "./surfaces.js";
 import { measure } from "./timings.js";
 import { findVisibleSides } from "./visibleSides.js";
 
-const CONTAINER_SIZE = 4.8;
 // Overlapping start positions can push a cube up to about 12.6, so the walls have to
 // be clearly higher. The height influences some piles.
 const WALL_HEIGHT = 20;
@@ -54,9 +53,11 @@ const MAX_EXTRA_ROUNDS = 3;
 
 export class Scene {
   // `distortion` is how much the cubes differ from perfect ones; see createCubeShape().
-  constructor({ cubeCount, aspect, random, distortion = 0 }) {
+  // `pile` is one of the entries of pileRules.js.
+  constructor({ pile, cubeCount = pile.count, aspect, random, distortion = 0 }) {
     this.random = random;
     this.distortion = distortion;
+    this.pile = pile;
     this.cubeCount = cubeCount;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xffffff);
@@ -153,12 +154,14 @@ export class Scene {
     const body = new CANNON.Body({ mass: 0, material: this.wallSurface });
     body.addShape(new CANNON.Box(new CANNON.Vec3(size.x / 2, size.y / 2, size.z / 2)));
     body.position.set(position.x, position.y, position.z);
+    setQuaternionFromEuler(body.quaternion, 0, this.pile.box.turn, 0);
     this.world.addBody(body);
 
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), material);
     mesh.castShadow = false;
     mesh.receiveShadow = true;
     mesh.position.copy(body.position);
+    mesh.quaternion.copy(body.quaternion);
     mesh.visible = false;
     this.scene.add(mesh);
     this.objects.push({ body, mesh });
@@ -167,44 +170,40 @@ export class Scene {
     const edgeMat = new THREE.LineBasicMaterial({ color: 0xf6d7a3, transparent: true, opacity: 0.65 });
     const outline = new THREE.LineSegments(edgeGeom, edgeMat);
     outline.position.copy(body.position);
+    outline.quaternion.copy(body.quaternion);
     outline.visible = false;
     this.scene.add(outline);
     this.objects.push({ body: null, mesh: outline });
     this.wallOutlines.push(outline);
   }
 
-  makeContainerWalls() {
-    const half = CONTAINER_SIZE / 2;
-    const y = WALL_HEIGHT / 2;
+  // A place on the floor plan of the box, seen from its middle, in world coordinates.
+  boxToWorld(x, z) {
+    const { turn } = this.pile.box;
+    const [cos, sin] = [portableCos(turn), portableSin(turn)];
+    return { x: x * cos + z * sin, z: z * cos - x * sin };
+  }
 
-    this.addStaticBox(
-      { x: CONTAINER_SIZE + WALL_THICKNESS * 2, y: WALL_HEIGHT, z: WALL_THICKNESS },
-      { x: 0, y, z: half + WALL_THICKNESS / 2 },
-      this.materials.wall
-    );
-    this.addStaticBox(
-      { x: CONTAINER_SIZE + WALL_THICKNESS * 2, y: WALL_HEIGHT, z: WALL_THICKNESS },
-      { x: 0, y, z: -half - WALL_THICKNESS / 2 },
-      this.materials.wall
-    );
-    this.addStaticBox(
-      { x: WALL_THICKNESS, y: WALL_HEIGHT, z: CONTAINER_SIZE },
-      { x: half + WALL_THICKNESS / 2, y, z: 0 },
-      this.materials.wall
-    );
-    this.addStaticBox(
-      { x: WALL_THICKNESS, y: WALL_HEIGHT, z: CONTAINER_SIZE },
-      { x: -half - WALL_THICKNESS / 2, y, z: 0 },
-      this.materials.wall
-    );
+  makeContainerWalls() {
+    const { width, depth } = this.pile.box;
+    const addWall = (size, x, z) => {
+      this.addStaticBox({ ...size, y: WALL_HEIGHT }, { ...this.boxToWorld(x, z), y: WALL_HEIGHT / 2 }, this.materials.wall);
+    };
+    const long = { x: width + WALL_THICKNESS * 2, z: WALL_THICKNESS };
+    const short = { x: WALL_THICKNESS, z: depth };
+    addWall(long, 0, depth / 2 + WALL_THICKNESS / 2);
+    addWall(long, 0, -depth / 2 - WALL_THICKNESS / 2);
+    addWall(short, width / 2 + WALL_THICKNESS / 2, 0);
+    addWall(short, -width / 2 - WALL_THICKNESS / 2, 0);
   }
 
   addNextCube() {
     const index = this.cubes.length;
     const edge = 0.84 + ((index % 3) * 0.1);
-    const spawnHalf = Math.max(0.34, (CONTAINER_SIZE / 2) - SPAWN_INSET);
+    const { box, blockShare } = this.pile;
+    const spawnHalf = (size) => Math.max(0.34, size / 2 - SPAWN_INSET);
     const ringAngle = index * 2.399963229728653;
-    const ringRadius = ((index % 5) / 4) * spawnHalf;
+    const ringShare = (index % 5) / 4;
     const turned = new CANNON.Quaternion();
     setQuaternionFromEuler(
       turned,
@@ -212,15 +211,17 @@ export class Scene {
       this.random() * Math.PI * 2,
       (this.random() - 0.5) * Math.PI * 0.05
     );
-    const shape = createCubeShape(edge, this.distortion, [turned.x, turned.y, turned.z, turned.w]);
+    const seedValues = [turned.x, turned.y, turned.z, turned.w];
+    const size = isBlock(blockShare, seedValues) ? createBlockSize(edge, seedValues) : new THREE.Vector3(edge, edge, edge);
+    const shape = createCubeShape(size, this.distortion, seedValues);
     const body = new CANNON.Body({ mass: 1.4, material: this.cubeSurface });
     // cannon-es derives the inertia here, which is right only while the body is not turned.
-    body.addShape(this.distortion > 0 ? createSolid(shape) : new CANNON.Box(new CANNON.Vec3(edge / 2, edge / 2, edge / 2)));
-    body.position.set(
-      portableCos(ringAngle) * ringRadius,
-      SPAWN_BASE_Y + index * SPAWN_Y_STEP,
-      portableSin(ringAngle) * ringRadius
+    body.addShape(this.distortion > 0 ? createSolid(shape) : new CANNON.Box(new CANNON.Vec3(size.x / 2, size.y / 2, size.z / 2)));
+    const start = this.boxToWorld(
+      portableCos(ringAngle) * (ringShare * spawnHalf(box.width)),
+      portableSin(ringAngle) * (ringShare * spawnHalf(box.depth))
     );
+    body.position.set(start.x, SPAWN_BASE_Y + index * SPAWN_Y_STEP, start.z);
     body.quaternion.copy(turned);
     body.linearDamping = 0; // see dampCubes()
     body.angularDamping = 0;
@@ -233,14 +234,14 @@ export class Scene {
 
     const palette = [this.materials.cube, this.materials.cubeDark, this.materials.cubeLight];
     const mesh = new THREE.Mesh(
-      this.distortion > 0 ? createGeometry(shape) : new THREE.BoxGeometry(edge, edge, edge),
+      this.distortion > 0 ? createGeometry(shape) : new THREE.BoxGeometry(size.x, size.y, size.z),
       palette[index % palette.length]
     );
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     this.scene.add(mesh);
 
-    this.cubes.push({ body, mesh, edge, shape });
+    this.cubes.push({ body, mesh, size, shape });
     this.objects.push({ body, mesh });
   }
 
@@ -312,7 +313,7 @@ export class Scene {
   cubeLayout() {
     return this.cubes.map((object, index) => ({
       index,
-      edge: object.edge,
+      size: { ...object.size },
       position: {
         x: object.body.position.x,
         y: object.body.position.y,

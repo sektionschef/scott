@@ -26,26 +26,35 @@ export const CUBE_FACE_DEFS = [
 ];
 // How much of the distortion of a cube comes from tilted sides; the rest shifts them.
 const TILT_SHARE = 0.8;
+// The two longer edges of a block, relative to the edge of a cube with the same volume.
+const BLOCK_LENGTH = { min: 1.45, max: 1.95 };
+const BLOCK_WIDTH = { min: 0.75, max: 1.1 };
+// Keep the random numbers for the choice and the size of a block apart from those of its distortion.
+const CHOICE_SEED = 1;
+const BLOCK_SEED = 2;
 export const CUBE_EDGE_PAIRS = [
   [0, 1], [1, 2], [2, 3], [3, 0],
   [4, 5], [5, 6], [6, 7], [7, 4],
   [0, 4], [1, 5], [2, 6], [3, 7],
 ];
 
-// The shape of a cube around the origin, as { corners, normals }, with the normals by the
-// names of the sides. `distortion` is how far a corner can move along each edge, as a share
-// of the edge length. Every side is shifted and tilted a little, and the corners lie where
-// three sides meet, so sides stay flat and edges stay straight. The shape depends only on
-// `seedValues`.
-export function createCubeShape(edge, distortion, seedValues) {
+// The shape of a cube or block around the origin, as { corners, normals }, with the normals by
+// the names of the sides. `size` holds the lengths of its edges. `distortion` is how far a
+// corner can move along each edge, as a share of its length. Every side is shifted and tilted
+// a little, and the corners lie where three sides meet, so sides stay flat and edges stay
+// straight. The shape depends only on `seedValues`.
+export function createCubeShape(size, distortion, seedValues) {
   if (distortion === 0) {
     return {
-      corners: CUBE_LOCAL_VERTICES.map((vertex) => vertex.clone().multiplyScalar(edge)),
+      corners: CUBE_LOCAL_VERTICES.map((vertex) => vertex.clone().multiply(size)),
       normals: Object.fromEntries(CUBE_FACE_DEFS.map(({ name, normal }) => [name, normal])),
     };
   }
   const random = createShapeRandom(seedValues);
-  // Every side as the plane { x | normal * x = distance }, on a cube with edge length 1.
+  // Exactly 1 for a cube, so that its normals do not change in the last digit.
+  const stretch = new THREE.Vector3(1, size.y / size.x, size.z / size.x);
+  // Every side as the plane { x | normal * x = distance }, on a cube with edge length 1. The
+  // corners are stretched to `size` at the end, and the normals with them.
   const planes = CUBE_FACE_DEFS.map(({ name, normal, indices }) => {
     const [a, b, , d] = indices.map((index) => CUBE_LOCAL_VERTICES[index]);
     const tilted = normal.clone()
@@ -55,10 +64,27 @@ export function createCubeShape(edge, distortion, seedValues) {
   });
   return {
     corners: CUBE_LOCAL_VERTICES.map((_, index) => (
-      meetingPoint(planes.filter(({ indices }) => indices.includes(index))).multiplyScalar(edge)
+      meetingPoint(planes.filter(({ indices }) => indices.includes(index))).multiply(size)
     )),
-    normals: Object.fromEntries(planes.map(({ name, normal }) => [name, normal.normalize()])),
+    normals: Object.fromEntries(planes.map(({ name, normal }) => [name, normal.divide(stretch).normalize()])),
   };
+}
+
+// The edges of a block with the volume of a cube. Which of them is the long one, and how long
+// it is, depends only on `seedValues`.
+export function createBlockSize(edge, seedValues) {
+  const random = createShapeRandom([...seedValues, BLOCK_SEED]);
+  const between = ({ min, max }) => min + (max - min) * (random() + 1) / 2;
+  const long = between(BLOCK_LENGTH);
+  const wide = between(BLOCK_WIDTH);
+  const lengths = [long, wide, 1 / (long * wide)].map((length) => length * edge);
+  const first = Math.floor((random() + 1) * 1.5);
+  return new THREE.Vector3(...[0, 1, 2].map((axis) => lengths[(axis + first) % 3]));
+}
+
+// Whether a cube becomes a block, if that happens to the share `share` of them.
+export function isBlock(share, seedValues) {
+  return (createShapeRandom([...seedValues, CHOICE_SEED])() + 1) / 2 < share;
 }
 
 function toWorld(points, { mesh }) {
@@ -71,7 +97,7 @@ export function cubeWorldVertices(cube) {
 
 // Where the corners would be without distortion.
 export function perfectWorldVertices(cube) {
-  return toWorld(createCubeShape(cube.edge, 0).corners, cube);
+  return toWorld(createCubeShape(cube.size, 0).corners, cube);
 }
 
 // The point that lies on all three planes.

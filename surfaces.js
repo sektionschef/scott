@@ -7,7 +7,7 @@
 // - shade: where the surface gets darker, as { along, across }. Both are between -1
 //   and 1: `along` counts from corner 0 to corner 1, `across` from corner 0 to corner 3.
 // - aspect: the real distance from corner 0 to corner 3, relative to that from corner 0 to
-//   corner 1. It is missing for the sides of cubes, which are squares.
+//   corner 1. It is missing for the sides of cubes, which are squares, but not for blocks.
 // - margin: how far strokes go on beyond the surface, as a share of its size. The hatching
 //   keeps to the perfect cube, so on a distorted one it must reach the moved edges.
 
@@ -45,21 +45,26 @@ export function buildSurfaces(scene, width, height) {
     return TURNED_SIDES.has(faceName) ? turn(corners) : corners;
   };
 
+  const aspectOf = ([a, b, , d]) => a.distanceTo(d) / a.distanceTo(b);
+  const sideAspect = ({ cubeIndex }, corners) => {
+    const { x, y, z } = scene.cubes[cubeIndex].size;
+    return x === y && y === z ? {} : { aspect: aspectOf(corners) };
+  };
+
   return {
     side(side) {
       const corners = sideCorners(side);
-      return { corners: corners.map(project), shade: sideShade(corners, side.worldNormal, lightDirection), margin };
+      return { corners: corners.map(project), shade: sideShade(corners, side.worldNormal, lightDirection), margin, ...sideAspect(side, corners) };
     },
     // The strokes of a shadow cross those of the side and lead away from the light.
     shadowOnSide(side) {
       const corners = turn(sideCorners(side));
       const leadsAway = corners[1].clone().sub(corners[0]).dot(lightDirection) >= 0;
-      return { corners: (leadsAway ? corners : flip(corners)).map(project), shade: null, margin };
+      return { corners: (leadsAway ? corners : flip(corners)).map(project), shade: null, margin, ...sideAspect(side, corners) };
     },
     floor() {
       const corners = floorCorners(scene.cubes, lightDirection);
-      const aspect = corners[0].distanceTo(corners[3]) / corners[0].distanceTo(corners[1]);
-      return { corners: corners.map(project), shade: null, aspect };
+      return { corners: corners.map(project), shade: null, aspect: aspectOf(corners) };
     },
   };
 }

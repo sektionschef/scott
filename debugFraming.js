@@ -4,24 +4,25 @@
 // The bounds are measured on the finished drawing, not taken from framing.js, so
 // a mistake in the framing shows here.
 //
-// URL parameters: first, count, framings (comma-separated), hatched=0, guides=0,
+// URL parameters: first, count, pile, framings (comma-separated), hatched=0, guides=0,
 // and hashes (comma-separated) instead of the numbered test piles.
 
 import { Artwork, FRAME_WIDTH_PX } from "./artwork.js";
 import { FRAMINGS, STANDARD_FRAMING } from "./framing.js";
 import { createInkValues, STANDARD_LOOK } from "./inkRules.js";
+import { readPile } from "./pileRules.js";
 import { Scene, START_VIEW } from "./scene.js";
 
 const WIDTH = 1600;
 const HEIGHT = 900;
-const CUBE_COUNT = 30;
 const STANDARD_SKEW = createInkValues(STANDARD_LOOK)?.inkSkew;
 const OLD_VIEW = "old view";
-// Half the width of the box that catches the cubes, and more than a pile is high.
-const BOX_LIMIT = { side: 2.6, height: 10 };
 
 const node = (id) => document.getElementById(id);
 const params = new URLSearchParams(window.location.search);
+const PILE = readPile(params);
+// More than half the diagonal of the box that catches the cubes, and more than a pile is high.
+const BOX_LIMIT = { side: Math.hypot(PILE.box.width, PILE.box.depth) / 2 + 0.2, height: 10 };
 let currentRun = 0;
 
 async function testHash(index) {
@@ -30,7 +31,7 @@ async function testHash(index) {
 }
 
 function settlePile(hash) {
-  const scene = new Scene({ cubeCount: CUBE_COUNT, aspect: WIDTH / HEIGHT, random: Seed.createRandom(hash), distortion: STANDARD_SKEW });
+  const scene = new Scene({ pile: PILE, aspect: WIDTH / HEIGHT, random: Seed.createRandom(hash), distortion: STANDARD_SKEW });
   scene.build();
   let isFinished = false;
   while (!isFinished) {
