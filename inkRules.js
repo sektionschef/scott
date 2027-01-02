@@ -26,6 +26,7 @@ const LINE_VALUES = {
   inkBow: 0.004,
   inkOutline: 1.1,
   inkColor: "#121212eb",
+  inkCourse: "edge",
   inkSwell: 0,
   inkWobble: 0,
   inkRough: 0,
@@ -99,6 +100,14 @@ const FOCUS_CHANGE = {
 const SHADOW_TONE_SHARE = 0.5;
 // How strongly `inkOpen` acts on every level, from the lightest one on.
 const OPEN_BY_LEVEL = [1, 0.5, 0, 0, 0];
+
+// The way of the strokes on a side:
+// - edge: parallel to an edge of the perfect cube, whatever the distorted side looks like
+// - edges: from one real edge to the opposite one, so that they spread and close with the shape
+// - diagonal: parallel to the diagonal that leads to the corner nearest to the viewer
+// - long: parallel to the longer diagonal of the side as it appears in the picture
+// - fan: out of the corner nearest to the viewer
+export const INK_COURSES = ["edge", "edges", "diagonal", "long", "fan"];
 
 export const CLASSIC_LOOK = "classic";
 // The look of the artwork when the URL names none.
@@ -214,6 +223,7 @@ export function readInkParams(searchParams) {
       values[key] = Math.min(max, Math.max(min, value));
     }
   }
+  values.inkCourse = INK_COURSES.find((name) => name === searchParams.get("inkCourse")) ?? values.inkCourse;
   values.inkColor = sanitizeSvgColor(searchParams.get("inkColor"), values.inkColor);
   values.inkSecondColor = sanitizeSvgColor(searchParams.get("inkSecondColor"), values.inkSecondColor);
   const levels = (searchParams.get("inkLevels") || "").split(",").map(decodeRow);
@@ -228,6 +238,7 @@ export function readInkParams(searchParams) {
 export function inkToParams(values) {
   return [
     ...INK_CONTROLS.map(({ key }) => [key, String(values[key])]),
+    ["inkCourse", values.inkCourse],
     ["inkColor", values.inkColor],
     ["inkSecondColor", values.inkSecondColor],
     ["inkLevels", values.levels.map(encodeRow).join(",")],
@@ -282,6 +293,7 @@ function inkStrokeSettings(values, { width, spacing, cross, layers = 1 }) {
     cross: cross * values.inkWeight,
     layers,
     angle: values.inkAngle,
+    course: values.inkCourse,
     variation: values.inkVariation,
     gradient: values.inkGradient,
     fade: clamp01(values.inkFade),
