@@ -34,6 +34,7 @@ const LAYER_OPEN = { first: 0.15, step: 0.3 };
 // - cross: thickness of further layers that cross the first one, 0 for none
 // - angle: angle between the layers in degrees, measured on the surface. At 0, there is one
 //   further layer, at a right angle, and it covers the whole area.
+// - course: one of INK_COURSES, the way of the strokes on a side. Shadows always keep to an edge.
 // - layers: number of further layers if there is an angle
 // - variation: how much thickness and place of single strokes differ, 0 to 1
 // - gradient: how much the strokes get thicker towards the dark end of the surface, 0 to 1
@@ -55,17 +56,18 @@ export class InkHatching {
   }
 
   toSvg() {
-    const { corners: [a, b, c, d], shade, margin } = this.surface;
+    const course = createCourse(this.surface, this.settings.course);
+    const { corners: [a, b, c, d], shade, margin } = course.surface;
     const { cross, outline } = this.settings;
     const { second, color, spacing, toneVariation } = this.settings;
     const angle = (this.settings.angle * Math.PI) / 180;
     const crossed = createLines([a, d, c, b], shade && { along: shade.across, across: shade.along }, margin);
-    const turned = (turns) => createTurnedLines(this.surface, turns * angle);
+    const turned = (turns) => course.linesAt(turns * angle);
     let svg = "";
     if (second) {
       svg += buildPaths(this.buildLayer(angle ? turned(-1) : crossed, second.coverage * spacing, 0), second.color, toneVariation);
     }
-    const layers = [this.buildLayer(createLines([a, b, c, d], shade, margin), this.settings.width)];
+    const layers = [this.buildLayer(course.lines, this.settings.width)];
     if (cross > 0 && !angle) {
       layers.push(this.buildLayer(crossed, cross));
     }
@@ -211,6 +213,79 @@ function cutAtBorder({ start, end }, darknessAt, border) {
   const share = (border - first) / (last - first);
   const cut = { x: start.x + (end.x - start.x) * share, y: start.y + (end.y - start.y) * share };
   return first < border ? { start: cut, end } : { start, end: cut };
+}
+
+// How far the point where the strokes of a fan meet lies outside its corner, as a share of
+// the side. In the corner itself, they would grow together.
+const FAN_DISTANCE = 0.4;
+
+// The first layer of a side and its further ones for the chosen course:
+// { surface, lines, linesAt(angle) }.
+function createCourse(surface, name = "edge") {
+  const { shape } = surface;
+  if (name === "edge" || !shape) {
+    return {
+      surface,
+      lines: createLines(surface.corners, surface.shade, surface.margin),
+      linesAt: (angle) => createTurnedLines(surface, angle),
+    };
+  }
+  // On the real side, its edges are the borders, so there is no margin.
+  const real = { ...surface, corners: shape.corners, margin: 0 };
+  if (name === "edges") {
+    return { surface: real, lines: createLines(real.corners, real.shade), linesAt: (angle) => createTurnedLines(real, angle) };
+  }
+  if (name === "fan") {
+    return { surface: real, lines: createFan(real, shape.near, 0), linesAt: (angle) => createFan(real, shape.near, angle) };
+  }
+  const [a, b, c, d] = real.corners;
+  const isFirstLonger = Math.hypot(c.x - a.x, c.y - a.y) > Math.hypot(d.x - b.x, d.y - b.y);
+  const isFirst = name === "long" ? isFirstLonger : shape.near % 2 === 0;
+  const diagonal = Math.atan(surface.aspect ?? 1) * (isFirst ? 1 : -1);
+  return { surface: real, lines: createTurnedLines(real, diagonal), linesAt: (angle) => createTurnedLines(real, diagonal + angle) };
+}
+
+// Lines that spread from a point outside the corner `near`. Further layers start from a
+// point that is turned around the middle of the surface by `angle`.
+function createFan({ corners, shade }, near, angle) {
+  const place = createPerspective(corners);
+  const [u, v] = [[0, 0], [1, 0], [1, 1], [0, 1]][near].map((value) => (value - 0.5) * (1 + 2 * FAN_DISTANCE));
+  const origin = {
+    x: 0.5 + u * Math.cos(angle) - v * Math.sin(angle),
+    y: 0.5 + u * Math.sin(angle) + v * Math.cos(angle),
+  };
+  const middle = Math.atan2(0.5 - origin.y, 0.5 - origin.x);
+  const turns = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => {
+    const difference = Math.atan2(y - origin.y, x - origin.x) - middle;
+    return Math.atan2(Math.sin(difference), Math.cos(difference));
+  });
+  const [first, last] = [Math.min(...turns), Math.max(...turns)];
+  const lineAt = (across) => {
+    const directionAt = (shift) => {
+      const turn = middle + first + (last - first) * (across + shift);
+      return { x: Math.cos(turn), y: Math.sin(turn) };
+    };
+    const [start, end] = crossSquare(origin, directionAt(0));
+    const at = (share, shift = 0) => {
+      const direction = directionAt(shift);
+      const distance = start + (end - start) * share;
+      return [origin.x + direction.x * distance, origin.y + direction.y * distance];
+    };
+    return { pointAt: (share, shift) => place(...at(share, shift)), placeAt: (share) => at(share) };
+  };
+  return { size: measureAcross(lineAt), shade, lineAt };
+}
+
+// The distances from the point at which a line enters and leaves the square from 0 to 1.
+function crossSquare(point, direction) {
+  const rangeOf = (from, step) => {
+    const [first, second] = [(0 - from) / step, (1 - from) / step];
+    return Math.abs(step) < 1e-9 ? [-Infinity, Infinity] : [Math.min(first, second), Math.max(first, second)];
+  };
+  const [x, y] = [rangeOf(point.x, direction.x), rangeOf(point.y, direction.y)];
+  const [start, end] = [Math.max(x[0], y[0]), Math.min(x[1], y[1])];
+  // Lines beyond a corner miss the square; they get a length, and the area cuts them off.
+  return end > start ? [start, end] : [start, start + 1e-3];
 }
 
 // The lines that a layer of strokes lies on:

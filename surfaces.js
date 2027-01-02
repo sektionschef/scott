@@ -8,6 +8,9 @@
 //   and 1: `along` counts from corner 0 to corner 1, `across` from corner 0 to corner 3.
 // - aspect: the real distance from corner 0 to corner 3, relative to that from corner 0 to
 //   corner 1. It is missing for the sides of cubes, which are squares, but not for blocks.
+// - shape: the side as it really is, { corners, near }, for strokes that follow its shape:
+//   the corners of the distorted side, in the same order, and the index of the one that is
+//   nearest to the camera. Shadows and the floor have none.
 // - margin: how far strokes go on beyond the surface, as a share of its size. The hatching
 //   keeps to the perfect cube, so on a distorted one it must reach the moved edges.
 
@@ -51,10 +54,16 @@ export function buildSurfaces(scene, width, height) {
     return x === y && y === z ? {} : { aspect: aspectOf(corners) };
   };
 
+  const shapeOf = ({ faceName, worldPoints }) => {
+    const corners = TURNED_SIDES.has(faceName) ? turn(worldPoints) : worldPoints;
+    const distances = corners.map((corner) => corner.distanceTo(scene.camera.position));
+    return { corners: corners.map(project), near: distances.indexOf(Math.min(...distances)) };
+  };
+
   return {
     side(side) {
       const corners = sideCorners(side);
-      return { corners: corners.map(project), shade: sideShade(corners, side.worldNormal, lightDirection), margin, ...sideAspect(side, corners) };
+      return { corners: corners.map(project), shade: sideShade(corners, side.worldNormal, lightDirection), shape: shapeOf(side), margin, ...sideAspect(side, corners) };
     },
     // The strokes of a shadow cross those of the side and lead away from the light.
     shadowOnSide(side) {

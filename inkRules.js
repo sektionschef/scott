@@ -26,6 +26,7 @@ const LINE_VALUES = {
   inkBow: 0.004,
   inkOutline: 1.1,
   inkColor: "#121212eb",
+  inkCourse: "edge",
   inkSwell: 0,
   inkWobble: 0,
   inkRough: 0,
@@ -86,7 +87,7 @@ const THREE_TONES = {
 };
 const THREE_TONES_LOOK = { ...LAYERS_DISTORTED, ...DEEP_SHADOWS, ...THREE_TONES };
 // The lines leave their way by about half a pixel, like those of a calm hand.
-const WOBBLE = { inkWobble: 0.6 };
+const WOBBLY_LOOK = { ...THREE_TONES_LOOK, inkWobble: 0.6 };
 const FOCUS = { inkFocus: 0.8 };
 // What `inkFocus` changes at its largest value, in the focus and far away from it: factors
 // for the distance of the strokes, the tone, the outline and the unsteadiness of the hand,
@@ -100,9 +101,17 @@ const SHADOW_TONE_SHARE = 0.5;
 // How strongly `inkOpen` acts on every level, from the lightest one on.
 const OPEN_BY_LEVEL = [1, 0.5, 0, 0, 0];
 
+// The way of the strokes on a side:
+// - edge: parallel to an edge of the perfect cube, whatever the distorted side looks like
+// - edges: from one real edge to the opposite one, so that they spread and close with the shape
+// - diagonal: parallel to the diagonal that leads to the corner nearest to the viewer
+// - long: parallel to the longer diagonal of the side as it appears in the picture
+// - fan: out of the corner nearest to the viewer
+export const INK_COURSES = ["edge", "edges", "diagonal", "long", "fan"];
+
 export const CLASSIC_LOOK = "classic";
 // The look of the artwork when the URL names none.
-export const STANDARD_LOOK = "wobbly";
+export const STANDARD_LOOK = "diagonals";
 
 export const INK_LOOKS = {
   lines: { title: "Lines", values: LINE_VALUES },
@@ -117,7 +126,8 @@ export const INK_LOOKS = {
   "layers-distorted": { title: "Tones in layers, distorted cubes", values: LAYERS_DISTORTED },
   "deep-shadows": { title: "Darker shadows", values: { ...LAYERS_DISTORTED, ...DEEP_SHADOWS } },
   "three-tones": { title: "Three tones and darker shadows", values: THREE_TONES_LOOK },
-  wobbly: { title: "Three tones with slightly wobbly lines", values: { ...THREE_TONES_LOOK, ...WOBBLE } },
+  wobbly: { title: "Three tones with slightly wobbly lines", values: WOBBLY_LOOK },
+  diagonals: { title: "Wobbly lines along the longer diagonals", values: { ...WOBBLY_LOOK, inkCourse: "long" } },
   focus: { title: "Focal point", values: { ...HAND_OPEN_BLUE, ...FOCUS } },
   "layers-focus": { title: "Layers and focal point", values: { ...HAND_OPEN_BLUE, ...LAYERS, ...FOCUS } },
   dashes: {
@@ -214,6 +224,7 @@ export function readInkParams(searchParams) {
       values[key] = Math.min(max, Math.max(min, value));
     }
   }
+  values.inkCourse = INK_COURSES.find((name) => name === searchParams.get("inkCourse")) ?? values.inkCourse;
   values.inkColor = sanitizeSvgColor(searchParams.get("inkColor"), values.inkColor);
   values.inkSecondColor = sanitizeSvgColor(searchParams.get("inkSecondColor"), values.inkSecondColor);
   const levels = (searchParams.get("inkLevels") || "").split(",").map(decodeRow);
@@ -228,6 +239,7 @@ export function readInkParams(searchParams) {
 export function inkToParams(values) {
   return [
     ...INK_CONTROLS.map(({ key }) => [key, String(values[key])]),
+    ["inkCourse", values.inkCourse],
     ["inkColor", values.inkColor],
     ["inkSecondColor", values.inkSecondColor],
     ["inkLevels", values.levels.map(encodeRow).join(",")],
@@ -282,6 +294,7 @@ function inkStrokeSettings(values, { width, spacing, cross, layers = 1 }) {
     cross: cross * values.inkWeight,
     layers,
     angle: values.inkAngle,
+    course: values.inkCourse,
     variation: values.inkVariation,
     gradient: values.inkGradient,
     fade: clamp01(values.inkFade),
