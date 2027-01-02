@@ -7,10 +7,10 @@ const MAX_RISE = 0.85;
 // Drips keep away from the corners by this share of the edge.
 const CORNER_SHARE = 0.06;
 // Half of the width of a drip, in pixels.
-const HALF_WIDTH = { min: 0.8, max: 2.8 };
+const HALF_WIDTH = { min: 0.5, max: 1.1 };
 // Most drips are short, few are long: the shortest as a share of the longest.
-const SHORTEST_SHARE = 0.08;
-const FLOOR_MARGIN_PX = 50;
+const SHORTEST_SHARE = 0.3;
+const FRAME_MARGIN_PX = 50;
 
 // Path data of all drips on the edge from `start` to `end`, empty if it is no lower edge.
 export function createDripsOnEdge(start, end, polygon, { drips, dripLength, height, random }) {
@@ -29,7 +29,7 @@ export function createDripsOnEdge(start, end, polygon, { drips, dripLength, heig
     const wanted = dripLength * (SHORTEST_SHARE + (1 - SHORTEST_SHARE) * size * (0.6 + 0.4 * random()));
     // Long drips carry more ink.
     const half = HALF_WIDTH.min + (HALF_WIDTH.max - HALF_WIDTH.min) * (0.5 * size + 0.5 * random());
-    path += buildDrip(top, Math.min(wanted, height - FLOOR_MARGIN_PX - top.y), half, random);
+    path += buildDrip(top, Math.min(wanted, height - FRAME_MARGIN_PX - top.y), half, random);
   }
   return path;
 }

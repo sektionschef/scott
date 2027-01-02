@@ -27,6 +27,8 @@ const LINE_VALUES = {
   inkOutline: 1.1,
   inkColor: "#121212eb",
   inkSwell: 0,
+  inkWobble: 0,
+  inkRough: 0,
   inkTone: 0,
   inkOpen: 0,
   inkSecond: 0,
@@ -143,6 +145,8 @@ export const INK_CONTROLS = [
   { key: "inkVariation", label: "Difference between strokes", min: 0, max: 0.8, step: 0.05, digits: 2 },
   { key: "inkPressure", label: "Pen pressure (thinner ends)", min: 0, max: 0.9, step: 0.05, digits: 2 },
   { key: "inkSwell", label: "Swelling along the stroke", min: 0, max: 1, step: 0.05, digits: 2 },
+  { key: "inkWobble", label: "Wobble of the lines (px)", min: 0, max: 4, step: 0.1, digits: 1 },
+  { key: "inkRough", label: "Uneven borders of the lines (px)", min: 0, max: 2, step: 0.05, digits: 2 },
   { key: "inkTone", label: "Difference in ink", min: 0, max: 1, step: 0.05, digits: 2 },
   { key: "inkOpen", label: "Empty space on light sides", min: 0, max: 1, step: 0.05, digits: 2 },
   { key: "inkSecond", label: "Second ink in the shadows", min: 0, max: 0.95, step: 0.05, digits: 2 },
@@ -284,6 +288,8 @@ function inkStrokeSettings(values, { width, spacing, cross, layers = 1 }) {
     bow: values.inkBow,
     pressure: values.inkPressure,
     swell: values.inkSwell,
+    wobble: values.inkWobble,
+    rough: values.inkRough,
     toneVariation: values.inkTone,
   };
 }

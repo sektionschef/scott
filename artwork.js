@@ -15,7 +15,7 @@ import { createLooseness } from "./focus.js";
 import { createInkValues, focusSettings, inkShadowSettings, inkSideSettings } from "./inkRules.js";
 import { InkEffect } from "./inkEffects.js";
 import { measure } from "./timings.js";
-import { pointsToSvgString, sanitizeHexColor, withSeededMathRandom } from "./drawingUtils.js";
+import { createMulberry32, pointsToSvgString, sanitizeHexColor, withSeededMathRandom } from "./drawingUtils.js";
 
 // Width of the white frame around the picture.
 export const FRAME_WIDTH_PX = 36;
@@ -102,8 +102,10 @@ export class Artwork {
     const noise = buildSvgNoiseLayer(width, height, "artwork", this.appearance);
     const levelBySide = assignToneLevels(faces, this.ink?.inkTones);
     const loosenessOf = this.ink?.inkFocus > 0 ? createLooseness(drawing, levelBySide) : null;
+    // The wobble has its own random numbers, so that it changes no stroke otherwise.
+    const wobbleRandom = createMulberry32(this.hatching.hatchSeed);
     const areas = measure("hatching", () => orderAreas(faces, shadows)
-      .map((area) => area.toSvg(this.lookOf(area, levelBySide, loosenessOf), buildSelectionOverlay(area, selection)))
+      .map((area) => area.toSvg(this.lookOf(area, levelBySide, loosenessOf, wobbleRandom), buildSelectionOverlay(area, selection)))
       .join(""));
 
     const darkest = (this.ink?.levels.length ?? TONE_LEVELS.length) - 1;
@@ -119,11 +121,13 @@ export class Artwork {
       + `${noise.content}${frame.after}${frame.overlay}`;
   }
 
-  lookOf(area, levelBySide, loosenessOf) {
+  lookOf(area, levelBySide, loosenessOf, wobbleRandom) {
     const look = area.layer === "shadow" ? this.shadowLook(area, levelBySide) : this.sideLook(levelBySide.get(area));
-    return loosenessOf && look.ink
-      ? { ...look, ink: focusSettings(look.ink, this.ink.inkFocus, loosenessOf(area)) }
-      : look;
+    if (!look.ink) {
+      return look;
+    }
+    const ink = loosenessOf ? focusSettings(look.ink, this.ink.inkFocus, loosenessOf(area)) : look.ink;
+    return { ...look, ink: { ...ink, wobbleRandom } };
   }
 
   sideLook(level) {

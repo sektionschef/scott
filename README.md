@@ -125,21 +125,23 @@ The hatching is one of the looks in `INK_LOOKS` (`inkRules.js`); `STANDARD_LOOK`
 
 Ink looks are tuned in the stroke studio. The controls for the hatching in `camogli-3d.html` belong to the classic hatching and appear only with `?look=classic`.
 
-## Ink effects
+## Unsteady lines and ink effects
 
-What the liquid ink does on the paper after the strokes are drawn. `?inkEffect=NAME` shows one of the entries of `INK_EFFECTS` (`inkEffects.js`) in the collector view and the studio; `STANDARD_INK_EFFECT` names the one in use.
+Two values of the ink looks make the strokes less mechanical. Both are 0 in the standard look, can be tuned in the stroke studio and work in the URL. They have their own random numbers, so they change no stroke otherwise.
+
+- `inkWobble`: how far every stroke of the hatching leaves its way, in pixels. Each one wobbles on its own. The outlines stay straight.
+- `inkRough`: how uneven the borders of all strokes are, in pixels.
+
+`?inkEffect=NAME` adds what the liquid ink does afterwards (`INK_EFFECTS` in `inkEffects.js`), in the collector view and the studio; `STANDARD_INK_EFFECT` names the one in use. Where the effects appear follows from the hash (`createInkSeed`).
 
 | Name | Effect |
 |---|---|
-| `none` (standard) | the strokes as they are drawn |
-| `frayed` | the paper pulls the borders of the strokes apart |
-| `blots` | close strokes run together in places |
-| `drips` | ink runs down from the lower edges of dark sides and shadows |
+| `none` (standard) | nothing |
+| `drips` | tiny drips below the lower edges of dark sides and shadows (`inkDrips.js`) |
 | `separated` | thin ink separates into blue and rust, thick ink stays black |
 | `colours` | the same with teal, violet, red and ochre |
-| `separated-drips` | `separated` with drips and a few blots |
 
-All but the drips is one SVG filter over the whole drawing, because a filter for every stroke would be far too slow. The drips are shapes (`inkDrips.js`) and pass through the same filter. Where the effects appear follows from the hash (`createInkSeed`), and the strokes and the pile do not change.
+The colours are one SVG filter over the whole drawing, because a filter for every stroke would be far too slow.
 
 ## Tuning the strokes
 
@@ -204,7 +206,7 @@ Every cube side gets one of five tone levels (`TONE_LEVELS` in `hatchingRules.js
 - `hatching.js`: the class `Hatching`, which fills one polygon with strokes and small circles.
 - `stroke.js`: the class `Stroke`, one stroke as if drawn by hand.
 - `inkRules.js`: the ink looks and their values.
-- `inkEffects.js`, `inkDrips.js`: frayed, running, coloured and dripping ink.
+- `inkEffects.js`, `inkDrips.js`: colours in the ink and drips.
 - `inkHatching.js`, `inkStroke.js`: the classes `InkHatching` and `InkStroke`, which draw the ink looks.
 - `focus.js`: the focal point of a pile, for the looks that have one.
 - `surfaces.js`: the cube sides and the floor in perspective, for the direction and the gradient of the ink strokes.

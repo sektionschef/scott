@@ -23,7 +23,7 @@ import {
 } from "./hatchingRules.js";
 import { inkToParams, readInkParams, readLookName } from "./inkRules.js";
 import { DrawingTransition, STANDARD_TRANSITION, TRANSITION_ORDERS } from "./drawingTransition.js";
-import { createInkSeed, InkEffect, readInkEffectName } from "./inkEffects.js";
+import { createInkSeed, readInkEffectName } from "./inkEffects.js";
 import { createMulberry32, sanitizeHexColor, sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
 import { FallRecording } from "./fallRecording.js";
 import { FRAMINGS, STANDARD_FRAMING } from "./framing.js";
@@ -2303,7 +2303,6 @@ async function turnIntoDrawing({ drawing, svg }) {
     drawing,
     svg,
     paperColor: new Background(DEFAULT_LOOK.paper).color,
-    inkReach: new InkEffect(DEFAULT_LOOK.inkEffect).reach,
     settings: { order: TRANSITION_ORDER },
   });
   isTurningIntoDrawing = true;
