@@ -139,6 +139,8 @@ Two values of the ink looks make the strokes less mechanical. The standard look 
 |---|---|
 | `none` (standard) | nothing |
 | `drips` | tiny drips below the lower edges of dark sides and shadows (`inkDrips.js`) |
+| `warm`, `cool` | thin ink turns to sepia or to indigo, thick ink stays black |
+| `subtle-separated`, `subtle-colours` | half the strength of the next two |
 | `separated` | thin ink separates into blue and rust, thick ink stays black |
 | `colours` | the same with teal, violet, red and ochre |
 
