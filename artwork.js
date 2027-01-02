@@ -13,7 +13,7 @@ import {
 } from "./hatchingRules.js";
 import { createLooseness } from "./focus.js";
 import { createInkValues, focusSettings, inkShadowSettings, inkSideSettings } from "./inkRules.js";
-import { InkEffect } from "./inkEffects.js";
+import { InkEffect, NO_INK_EFFECT } from "./inkEffects.js";
 import { measure } from "./timings.js";
 import { createMulberry32, pointsToSvgString, sanitizeHexColor, withSeededMathRandom } from "./drawingUtils.js";
 
@@ -42,7 +42,8 @@ const FLAT_OUTLINE = { color: "#151515", opacity: 0.36, width: 0.85 };
 // - paper: options of Background
 // - appearance: frame, background and noise
 // - ink: values of an ink look (see inkRules.js), null for the classic hatching
-// - inkEffect: name of an entry of INK_EFFECTS, what the liquid ink does on the paper
+// - inkEffect: name of an entry of INK_EFFECTS, what the liquid ink does on the paper;
+//   the classic hatching has none
 // - inkSeed: where it does so, a whole number
 // - shadowStyle: one of SHADOW_STYLES; without it, "strokes" for an ink look, else "dark"
 // - faceStyle: "hatched", or "flat" for plain sides with an outline
@@ -60,7 +61,7 @@ export class Artwork {
     this.background = new Background(look.paper);
     this.appearance = { ...look.appearance };
     this.ink = look.ink || null;
-    this.inkEffect = new InkEffect(look.inkEffect, look.inkSeed);
+    this.inkEffect = new InkEffect(this.ink ? look.inkEffect : NO_INK_EFFECT, look.inkSeed);
     this.shadowStyle = look.shadowStyle || (this.ink ? "strokes" : "dark");
     this.faceStyle = look.faceStyle || "hatched";
     this.sideById = new Map((look.sides || []).map((side) => [side.id, side]));

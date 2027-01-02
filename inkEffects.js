@@ -24,7 +24,7 @@ const SUBTLE_AMOUNT = 0.5;
 
 export const NO_INK_EFFECT = "none";
 // The effect of the artwork when the URL names none.
-export const STANDARD_INK_EFFECT = NO_INK_EFFECT;
+export const STANDARD_INK_EFFECT = "warm";
 
 export const INK_EFFECTS = {
   none: { title: "Plain ink", values: NO_EFFECT },
