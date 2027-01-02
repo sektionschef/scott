@@ -77,7 +77,9 @@ const FRAGMENT_SHADER = `
 export class DrawingTransition {
   // `renderer` shows the model and then the transition, `scene` is the Scene with the
   // settled pile in the view of the drawing, and `drawing` is what it captured for `svg`.
-  constructor({ renderer, scene, drawing, svg, paperColor, settings = {} }) {
+  // `inkReach` is how far ink can lie outside its stroke, in pixels (see InkEffect).
+  constructor({ renderer, scene, drawing, svg, paperColor, inkReach = 0, settings = {} }) {
+    this.inkReach = inkReach;
     this.renderer = renderer;
     this.scene = scene;
     this.drawing = drawing;
@@ -216,7 +218,7 @@ export class DrawingTransition {
     // At crossings, the first stroke counts. Blue and green of the strokes are full, so
     // that they leave the green of the areas as it is.
     context.globalCompositeOperation = "darken";
-    context.lineWidth = MAP_MARGIN_PX * 2;
+    context.lineWidth = (MAP_MARGIN_PX + this.inkReach) * 2;
     const areaById = new Map([...faces, ...shadows].map((area) => [area.id, area]));
     const random = createMulberry32(1);
     for (const group of this.svg.querySelectorAll("[data-face-id]")) {

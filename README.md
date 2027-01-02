@@ -125,6 +125,22 @@ The hatching is one of the looks in `INK_LOOKS` (`inkRules.js`); `STANDARD_LOOK`
 
 Ink looks are tuned in the stroke studio. The controls for the hatching in `camogli-3d.html` belong to the classic hatching and appear only with `?look=classic`.
 
+## Ink effects
+
+What the liquid ink does on the paper after the strokes are drawn. `?inkEffect=NAME` shows one of the entries of `INK_EFFECTS` (`inkEffects.js`) in the collector view and the studio; `STANDARD_INK_EFFECT` names the one in use.
+
+| Name | Effect |
+|---|---|
+| `none` (standard) | the strokes as they are drawn |
+| `frayed` | the paper pulls the borders of the strokes apart |
+| `blots` | close strokes run together in places |
+| `drips` | ink runs down from the lower edges of dark sides and shadows |
+| `separated` | thin ink separates into blue and rust, thick ink stays black |
+| `colours` | the same with teal, violet, red and ochre |
+| `separated-drips` | `separated` with drips and a few blots |
+
+All but the drips is one SVG filter over the whole drawing, because a filter for every stroke would be far too slow. The drips are shapes (`inkDrips.js`) and pass through the same filter. Where the effects appear follows from the hash (`createInkSeed`), and the strokes and the pile do not change.
+
 ## Tuning the strokes
 
 Open `debugStrokes.html` and choose a look. It draws with the classes of the collector view and shows the values on three views at once:
@@ -188,6 +204,7 @@ Every cube side gets one of five tone levels (`TONE_LEVELS` in `hatchingRules.js
 - `hatching.js`: the class `Hatching`, which fills one polygon with strokes and small circles.
 - `stroke.js`: the class `Stroke`, one stroke as if drawn by hand.
 - `inkRules.js`: the ink looks and their values.
+- `inkEffects.js`, `inkDrips.js`: frayed, running, coloured and dripping ink.
 - `inkHatching.js`, `inkStroke.js`: the classes `InkHatching` and `InkStroke`, which draw the ink looks.
 - `focus.js`: the focal point of a pile, for the looks that have one.
 - `surfaces.js`: the cube sides and the floor in perspective, for the direction and the gradient of the ink strokes.
@@ -214,7 +231,7 @@ Every cube side gets one of five tone levels (`TONE_LEVELS` in `hatchingRules.js
 
 ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this repo as a directory build: `abx deploy-code --code-dir <dir> --backend arweave` (or `ipfs` with a dedicated gateway). The resolver serves `index.html` with `window.abxTokenData` injected, so the vendored Three.js r164 and cannon-es work as they are.
 
-- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `hangingCubes.js`, `fallRecording.js`, `drawingTransition.js`, `framing.js`, `portableMath.js`, `timings.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `inkRules.js`, `inkHatching.js`, `inkStroke.js`, `surfaces.js`, `focus.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `polygon-clipping.umd.min.js` and `vendor/`.
+- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `hangingCubes.js`, `fallRecording.js`, `drawingTransition.js`, `inkEffects.js`, `inkDrips.js`, `framing.js`, `portableMath.js`, `timings.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `inkRules.js`, `inkHatching.js`, `inkStroke.js`, `surfaces.js`, `focus.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `polygon-clipping.umd.min.js` and `vendor/`.
 - Without a graphics card, as on the managed ABX renderer, the drawing is ready about 0.6 seconds after loading starts. The ABX capture waits for `abx.done()`, 10 seconds at most by default, so `render.captureDelay` can stay unset. A capture worker with a graphics card shows the live view, which can take up to 43 seconds; set `render.captureDelay` to `60000` for such a worker.
 - The page loads ES modules. If it is served in a sandbox without its own origin, the server must send `Access-Control-Allow-Origin`, otherwise nothing is drawn.
 - Set `render.aspectRatio` to `1.7778` (16:9) so stills are not letterboxed.
