@@ -27,6 +27,8 @@ const LINE_VALUES = {
   inkOutline: 1.1,
   inkColor: "#121212eb",
   inkSwell: 0,
+  inkWobble: 0,
+  inkRough: 0,
   inkTone: 0,
   inkOpen: 0,
   inkSecond: 0,
@@ -82,6 +84,9 @@ const THREE_TONES = {
     { width: 3, spacing: 5, cross: 2.1, outline: false, layers: 2 },
   ],
 };
+const THREE_TONES_LOOK = { ...LAYERS_DISTORTED, ...DEEP_SHADOWS, ...THREE_TONES };
+// The lines leave their way by about half a pixel, like those of a calm hand.
+const WOBBLE = { inkWobble: 0.6 };
 const FOCUS = { inkFocus: 0.8 };
 // What `inkFocus` changes at its largest value, in the focus and far away from it: factors
 // for the distance of the strokes, the tone, the outline and the unsteadiness of the hand,
@@ -97,7 +102,7 @@ const OPEN_BY_LEVEL = [1, 0.5, 0, 0, 0];
 
 export const CLASSIC_LOOK = "classic";
 // The look of the artwork when the URL names none.
-export const STANDARD_LOOK = "three-tones";
+export const STANDARD_LOOK = "wobbly";
 
 export const INK_LOOKS = {
   lines: { title: "Lines", values: LINE_VALUES },
@@ -111,7 +116,8 @@ export const INK_LOOKS = {
   layers: { title: "Tones in layers", values: { ...HAND_OPEN_BLUE, ...LAYERS } },
   "layers-distorted": { title: "Tones in layers, distorted cubes", values: LAYERS_DISTORTED },
   "deep-shadows": { title: "Darker shadows", values: { ...LAYERS_DISTORTED, ...DEEP_SHADOWS } },
-  "three-tones": { title: "Three tones and darker shadows", values: { ...LAYERS_DISTORTED, ...DEEP_SHADOWS, ...THREE_TONES } },
+  "three-tones": { title: "Three tones and darker shadows", values: THREE_TONES_LOOK },
+  wobbly: { title: "Three tones with slightly wobbly lines", values: { ...THREE_TONES_LOOK, ...WOBBLE } },
   focus: { title: "Focal point", values: { ...HAND_OPEN_BLUE, ...FOCUS } },
   "layers-focus": { title: "Layers and focal point", values: { ...HAND_OPEN_BLUE, ...LAYERS, ...FOCUS } },
   dashes: {
@@ -143,6 +149,8 @@ export const INK_CONTROLS = [
   { key: "inkVariation", label: "Difference between strokes", min: 0, max: 0.8, step: 0.05, digits: 2 },
   { key: "inkPressure", label: "Pen pressure (thinner ends)", min: 0, max: 0.9, step: 0.05, digits: 2 },
   { key: "inkSwell", label: "Swelling along the stroke", min: 0, max: 1, step: 0.05, digits: 2 },
+  { key: "inkWobble", label: "Wobble of the lines (px)", min: 0, max: 4, step: 0.1, digits: 1 },
+  { key: "inkRough", label: "Uneven borders of the lines (px)", min: 0, max: 2, step: 0.05, digits: 2 },
   { key: "inkTone", label: "Difference in ink", min: 0, max: 1, step: 0.05, digits: 2 },
   { key: "inkOpen", label: "Empty space on light sides", min: 0, max: 1, step: 0.05, digits: 2 },
   { key: "inkSecond", label: "Second ink in the shadows", min: 0, max: 0.95, step: 0.05, digits: 2 },
@@ -284,6 +292,8 @@ function inkStrokeSettings(values, { width, spacing, cross, layers = 1 }) {
     bow: values.inkBow,
     pressure: values.inkPressure,
     swell: values.inkSwell,
+    wobble: values.inkWobble,
+    rough: values.inkRough,
     toneVariation: values.inkTone,
   };
 }

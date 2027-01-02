@@ -108,7 +108,8 @@ The hatching is one of the looks in `INK_LOOKS` (`inkRules.js`); `STANDARD_LOOK`
 | `layers` | `hand-open-blue` with tones built from thin layers at narrow angles, like in an etching (`inkAngle`, and `cross` and `layers` in `inkLevels`) |
 | `layers-distorted` | `layers` with distorted cubes (`inkSkew`) |
 | `deep-shadows` | `layers-distorted` with darker shadows that follow the tone of the side below them (`inkShadowStep`) |
-| `three-tones` (standard) | `deep-shadows` with three tones instead of five: an almost empty, a medium and a dark side (`inkTones`) |
+| `three-tones` | `deep-shadows` with three tones instead of five: an almost empty, a medium and a dark side (`inkTones`) |
+| `wobbly` (standard) | `three-tones` with lines that leave their way by about half a pixel (`inkWobble`) |
 | `focus` | `hand-open-blue` with a focal point: fine strokes and strong contrast there, looser and more open strokes further out (`inkFocus`) |
 | `layers-focus` | `layers` and `focus` together |
 | `classic` | the earlier hatching of `hatching.js`, with flat dark shadows |
@@ -124,6 +125,24 @@ The hatching is one of the looks in `INK_LOOKS` (`inkRules.js`); `STANDARD_LOOK`
 `?shadowStyle=strokes` draws these shadows with the classic hatching, and `?look=NAME&shadowStyle=dark` keeps flat shadows with an ink look. Single values can be changed by the names in `INK_CONTROLS`, and with `inkLevels` and `inkShadow`.
 
 Ink looks are tuned in the stroke studio. The controls for the hatching in `camogli-3d.html` belong to the classic hatching and appear only with `?look=classic`.
+
+## Unsteady lines and ink effects
+
+Two values of the ink looks make the strokes less mechanical. The standard look has `inkWobble` 0.6 and `inkRough` 0. Both can be tuned in the stroke studio and work in the URL. They have their own random numbers, so they change no stroke otherwise.
+
+- `inkWobble`: how far every stroke of the hatching leaves its way, in pixels. Each one wobbles on its own. The outlines stay straight.
+- `inkRough`: how uneven the borders of all strokes are, in pixels.
+
+`?inkEffect=NAME` adds what the liquid ink does afterwards (`INK_EFFECTS` in `inkEffects.js`), in the collector view and the studio; `STANDARD_INK_EFFECT` names the one in use. Where the effects appear follows from the hash (`createInkSeed`).
+
+| Name | Effect |
+|---|---|
+| `none` (standard) | nothing |
+| `drips` | tiny drips below the lower edges of dark sides and shadows (`inkDrips.js`) |
+| `separated` | thin ink separates into blue and rust, thick ink stays black |
+| `colours` | the same with teal, violet, red and ochre |
+
+The colours are one SVG filter over the whole drawing, because a filter for every stroke would be far too slow.
 
 ## Tuning the strokes
 
@@ -188,6 +207,7 @@ Every cube side gets one of five tone levels (`TONE_LEVELS` in `hatchingRules.js
 - `hatching.js`: the class `Hatching`, which fills one polygon with strokes and small circles.
 - `stroke.js`: the class `Stroke`, one stroke as if drawn by hand.
 - `inkRules.js`: the ink looks and their values.
+- `inkEffects.js`, `inkDrips.js`: colours in the ink and drips.
 - `inkHatching.js`, `inkStroke.js`: the classes `InkHatching` and `InkStroke`, which draw the ink looks.
 - `focus.js`: the focal point of a pile, for the looks that have one.
 - `surfaces.js`: the cube sides and the floor in perspective, for the direction and the gradient of the ink strokes.
@@ -214,7 +234,7 @@ Every cube side gets one of five tone levels (`TONE_LEVELS` in `hatchingRules.js
 
 ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this repo as a directory build: `abx deploy-code --code-dir <dir> --backend arweave` (or `ipfs` with a dedicated gateway). The resolver serves `index.html` with `window.abxTokenData` injected, so the vendored Three.js r164 and cannon-es work as they are.
 
-- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `hangingCubes.js`, `fallRecording.js`, `drawingTransition.js`, `framing.js`, `portableMath.js`, `timings.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `inkRules.js`, `inkHatching.js`, `inkStroke.js`, `surfaces.js`, `focus.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `polygon-clipping.umd.min.js` and `vendor/`.
+- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `hangingCubes.js`, `fallRecording.js`, `drawingTransition.js`, `inkEffects.js`, `inkDrips.js`, `framing.js`, `portableMath.js`, `timings.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `inkRules.js`, `inkHatching.js`, `inkStroke.js`, `surfaces.js`, `focus.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `polygon-clipping.umd.min.js` and `vendor/`.
 - Without a graphics card, as on the managed ABX renderer, the drawing is ready about 0.6 seconds after loading starts. The ABX capture waits for `abx.done()`, 10 seconds at most by default, so `render.captureDelay` can stay unset. A capture worker with a graphics card shows the live view, which can take up to 43 seconds; set `render.captureDelay` to `60000` for such a worker.
 - The page loads ES modules. If it is served in a sandbox without its own origin, the server must send `Access-Control-Allow-Origin`, otherwise nothing is drawn.
 - Set `render.aspectRatio` to `1.7778` (16:9) so stills are not letterboxed.

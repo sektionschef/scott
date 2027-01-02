@@ -171,12 +171,13 @@ export class InkHatching {
     return path;
   }
 
+  // Outlines do not wobble, because the edges of the cubes stay straight.
   buildOutline(width) {
     return this.rings.flatMap((ring) => ring.map((start, index) => {
       const end = ring[(index + 1) % ring.length];
       return Math.hypot(end.x - start.x, end.y - start.y) < MIN_STROKE_PX
         ? ""
-        : new InkStroke(start, end, width, width, { ...this.settings, pressure: 0, stray: 0 }).toPath();
+        : new InkStroke(start, end, width, width, { ...this.settings, pressure: 0, stray: 0, wobble: 0 }).toPath();
     })).join("");
   }
 }

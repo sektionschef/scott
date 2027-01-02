@@ -23,6 +23,7 @@ import {
 } from "./hatchingRules.js";
 import { inkToParams, readInkParams, readLookName } from "./inkRules.js";
 import { DrawingTransition, STANDARD_TRANSITION, TRANSITION_ORDERS } from "./drawingTransition.js";
+import { createInkSeed, readInkEffectName } from "./inkEffects.js";
 import { createMulberry32, sanitizeHexColor, sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
 import { FallRecording } from "./fallRecording.js";
 import { FRAMINGS, STANDARD_FRAMING } from "./framing.js";
@@ -503,6 +504,8 @@ const DEFAULT_LOOK = {
     noiseSeed: Math.round(readNumberParam("noiseSeed", 1, 1, 9999)),
   },
   ink: INK,
+  inkEffect: readInkEffectName(searchParams),
+  inkSeed: createInkSeed(Seed.hash),
   shadowStyle: SHADOW_STYLES.includes(searchParams.get("shadowStyle")) ? searchParams.get("shadowStyle") : (INK ? "strokes" : "dark"),
 };
 
@@ -754,6 +757,8 @@ function initSvgHatchingLab(initialParsedScene = null, noShadows = false) {
       brightnessProfile: labState.brightnessProfile,
       paper: labState.paperOptions,
       ink: DEFAULT_LOOK.ink,
+      inkEffect: DEFAULT_LOOK.inkEffect,
+      inkSeed: DEFAULT_LOOK.inkSeed,
       appearance: labState.visualOptions,
       shadowStyle: selectedShadowStyle(),
       sides: labState.studioState?.sides,
