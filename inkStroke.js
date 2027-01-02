@@ -10,7 +10,7 @@ const SWELL_TREMBLE_PX = 0.6;
 // a knot at least this often to follow them.
 const WOBBLE_LENGTHS_PX = [46, 19];
 const WOBBLE_SHARES = [0.68, 0.32];
-const WOBBLE_KNOT_PX = 7;
+const WOBBLE_KNOT_PX = 10;
 
 // One stroke of an ink pen: a slightly bowed ribbon with round ends that can have
 // another width at its end than at its start.

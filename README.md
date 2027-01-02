@@ -108,7 +108,8 @@ The hatching is one of the looks in `INK_LOOKS` (`inkRules.js`); `STANDARD_LOOK`
 | `layers` | `hand-open-blue` with tones built from thin layers at narrow angles, like in an etching (`inkAngle`, and `cross` and `layers` in `inkLevels`) |
 | `layers-distorted` | `layers` with distorted cubes (`inkSkew`) |
 | `deep-shadows` | `layers-distorted` with darker shadows that follow the tone of the side below them (`inkShadowStep`) |
-| `three-tones` (standard) | `deep-shadows` with three tones instead of five: an almost empty, a medium and a dark side (`inkTones`) |
+| `three-tones` | `deep-shadows` with three tones instead of five: an almost empty, a medium and a dark side (`inkTones`) |
+| `wobbly` (standard) | `three-tones` with lines that leave their way by about half a pixel (`inkWobble`) |
 | `focus` | `hand-open-blue` with a focal point: fine strokes and strong contrast there, looser and more open strokes further out (`inkFocus`) |
 | `layers-focus` | `layers` and `focus` together |
 | `classic` | the earlier hatching of `hatching.js`, with flat dark shadows |
@@ -127,7 +128,7 @@ Ink looks are tuned in the stroke studio. The controls for the hatching in `camo
 
 ## Unsteady lines and ink effects
 
-Two values of the ink looks make the strokes less mechanical. Both are 0 in the standard look, can be tuned in the stroke studio and work in the URL. They have their own random numbers, so they change no stroke otherwise.
+Two values of the ink looks make the strokes less mechanical. The standard look has `inkWobble` 0.6 and `inkRough` 0. Both can be tuned in the stroke studio and work in the URL. They have their own random numbers, so they change no stroke otherwise.
 
 - `inkWobble`: how far every stroke of the hatching leaves its way, in pixels. Each one wobbles on its own. The outlines stay straight.
 - `inkRough`: how uneven the borders of all strokes are, in pixels.
