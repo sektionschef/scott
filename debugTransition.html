@@ -19,8 +19,8 @@
 
       #picture {
         position: relative;
-        aspect-ratio: 16 / 9;
-        max-height: 100dvh;
+        aspect-ratio: var(--aspect, 16 / 9);
+        max-width: calc(100dvh * var(--aspect, 16 / 9));
         margin: 0 auto;
         overflow: hidden;
         background: #f2f2f2;

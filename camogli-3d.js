@@ -60,8 +60,7 @@ const RELEASE_AUTO_FINALIZE = RELEASE_MODE
   && runtimeConfig.autoFinalize !== false;
 const CUBE_COUNT_MIN = 6;
 const CUBE_COUNT_MAX = 80;
-const PILE_NAME = readPileName(searchParams, Seed.hash);
-const PILE = PILES[PILE_NAME];
+const PILE = PILES[readPileName(searchParams, Seed.hash)];
 if (RELEASE_AUTO_FINALIZE) {
   // Art Blocks waits for $renderPreview() instead of a fixed render delay.
   window.$useRenderPreview = true;
@@ -101,16 +100,15 @@ const RESET_STATE_STORAGE_KEYS = [
 const STUDIO_PAYLOAD_VERSION = 4;
 let pendingLayoutRestore = false;
 
-const CANVAS_ASPECT = 16 / 9;
-// Release mode renders and exports at this fixed size, whatever the window or
-// device pixel ratio, so a hash gives the same artwork on every screen. The
-// page only scales the result for display.
-const RELEASE_RENDER_WIDTH = 1600;
-const RELEASE_RENDER_HEIGHT = 900;
+// Release mode renders and exports at the fixed size of PICTURE, whatever the window
+// or device pixel ratio, so a hash gives the same artwork on every screen. The
+// page only scales the result for display. The studio keeps its aspect ratio.
+const PICTURE = PILE.picture;
+const CANVAS_ASPECT = PICTURE.width / PICTURE.height;
 
 function computeCanvasFrame() {
   if (RELEASE_MODE) {
-    return { width: RELEASE_RENDER_WIDTH, height: RELEASE_RENDER_HEIGHT };
+    return { ...PICTURE };
   }
   // Size to the #app pane (left column), not the full viewport
   const appEl = container; // container === document.getElementById("app")
@@ -131,7 +129,7 @@ function computeCanvasFrame() {
 // The values of the ink look, or null for the classic hatching.
 const INK = readInkParams(searchParams);
 const CUBE_COUNT = resolveCubeCount();
-const scene = new Scene({ pile: PILE, cubeCount: CUBE_COUNT, aspect: CANVAS_ASPECT, random: Seed.rand, distortion: INK?.inkSkew });
+const scene = new Scene({ pile: PILE, cubeCount: CUBE_COUNT, random: Seed.rand, distortion: INK?.inkSkew });
 
 // The live 3D view shows how the cubes fall. The drawing does not need it, so
 // release mode goes without where it would only cost time or cannot work at all.
@@ -192,12 +190,11 @@ function setRendererSize(frame) {
 // Size used for SVG export and screen projection.
 function getExportFrameSize() {
   if (RELEASE_MODE) {
-    return { width: RELEASE_RENDER_WIDTH, height: RELEASE_RENDER_HEIGHT };
+    return { ...PICTURE };
   }
-  return {
-    width: Math.max(640, Math.round(renderer.domElement.clientWidth || window.innerWidth || 1600)),
-    height: Math.max(360, Math.round(renderer.domElement.clientHeight || window.innerHeight || 900)),
-  };
+  // The canvas has no size while the studio hides it.
+  const width = Math.max(640, renderer.domElement.clientWidth || PICTURE.width);
+  return { width, height: Math.round(width / CANVAS_ASPECT) };
 }
 
 const livePaperOverlaySvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -277,7 +274,7 @@ const spawnTimeoutIds = [];
 if (RELEASE_MODE) {
   Seed.setFeatures({
     "Cube Count": CUBE_COUNT,
-    "Pile": PILE_NAME === "wide" ? "Wide" : "Middle",
+    "Format": PILE.format,
   });
 }
 const RELEASE_MAX_STEPS_PER_FRAME = 12;
@@ -508,6 +505,11 @@ const DEFAULT_LOOK = {
   inkSeed: createInkSeed(Seed.hash),
   shadowStyle: SHADOW_STYLES.includes(searchParams.get("shadowStyle")) ? searchParams.get("shadowStyle") : (INK ? "strokes" : "dark"),
 };
+if (RELEASE_MODE) {
+  // Where the window has another aspect ratio than the picture, its frame goes on to the
+  // border of the window.
+  container.style.background = DEFAULT_LOOK.appearance.frameColor;
+}
 
 // The studio's checkbox switches to the coloured shadows and back.
 function selectedShadowStyle() {
@@ -2104,7 +2106,7 @@ function showReleaseArtwork({ drawing, svg, reason }) {
     host.style.inset = "0";
     host.style.display = "grid";
     host.style.placeItems = "center";
-    host.style.background = "#ffffff";
+    host.style.background = DEFAULT_LOOK.appearance.frameColor;
     host.innerHTML = svg;
     const svgEl = host.querySelector("svg");
     if (svgEl) {

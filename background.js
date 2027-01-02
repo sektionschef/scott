@@ -50,6 +50,8 @@ export const PAPER_CONTROLS = [
   { key: "speckCount", label: "Number of specks", min: 0, max: 1000, step: 10, digits: 0 },
 ];
 
+// The sheet that `fibreCount` and `speckCount` stand for. Other sizes get the same density.
+const COUNTED_AREA = 1600 * 900;
 const GRAIN_OCTAVES = 2;
 const CLOUD_OCTAVES = 2;
 // Worn paper, measured on a photo of old recycled paper.
@@ -164,7 +166,8 @@ export class Background {
       const length = fibreLength * (0.3 + 1.9 * random() * random());
       return `${start()}q${shift(length)} ${shift(length * FIBRE_FLATNESS)} ${shift(length * 2)} ${shift(length * 2 * FIBRE_FLATNESS)}`;
     };
-    const repeat = (count, build) => Array.from({ length: Math.round(count / 4) }, build).join("");
+    const density = (width * height) / COUNTED_AREA;
+    const repeat = (count, build) => Array.from({ length: Math.round((count / 4) * density) }, build).join("");
     const hairs = FIBRE_KINDS
       .map(({ share, opacity, width: lineWidth }) => `<path d="${repeat(fibreCount * share, hair)}" stroke-opacity="${opacity}" stroke-width="${lineWidth}" />`)
       .join("");

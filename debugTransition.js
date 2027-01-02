@@ -15,8 +15,6 @@ import { createInkValues, STANDARD_LOOK } from "./inkRules.js";
 import { PILES, readPileName } from "./pileRules.js";
 import { FIXED_STEP_SECONDS, LIVE_EXPOSURE, Scene } from "./scene.js";
 
-const WIDTH = 1600;
-const HEIGHT = 900;
 const SLICE_MS = 50;
 const MAX_STEPS_PER_FRAME = 12;
 const ORDERS = [
@@ -51,16 +49,22 @@ function createStage() {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.LinearToneMapping;
   renderer.toneMappingExposure = LIVE_EXPOSURE;
-  renderer.setSize(WIDTH, HEIGHT, false);
-  const { defs, texture } = background.toSvgParts(WIDTH, HEIGHT);
-  const frame = buildSvgFrameParts(WIDTH, HEIGHT, "stageFrame").overlay;
   node("picture").append(renderer.domElement);
-  node("picture").insertAdjacentHTML("beforeend", `<svg id="paper" viewBox="0 0 ${WIDTH} ${HEIGHT}" aria-hidden="true"><defs>${defs}</defs>${texture}${frame}</svg>`);
+}
+
+// Gives the stage the format of the pile, with its paper and frame.
+function setFormat({ width, height }) {
+  renderer.setSize(width, height, false);
+  node("picture").style.setProperty("--aspect", String(width / height));
+  const { defs, texture } = background.toSvgParts(width, height);
+  const frame = buildSvgFrameParts(width, height, "stageFrame").overlay;
+  node("paper")?.remove();
+  node("picture").insertAdjacentHTML("beforeend", `<svg id="paper" viewBox="0 0 ${width} ${height}" aria-hidden="true"><defs>${defs}</defs>${texture}${frame}</svg>`);
 }
 
 // Computes the pile in short slices, so that the page stays responsive.
 async function dropPile(hash, run) {
-  const scene = new Scene({ pile: PILES[readPileName(params, hash)], aspect: WIDTH / HEIGHT, random: Seed.createRandom(hash), distortion: look.ink?.inkSkew });
+  const scene = new Scene({ pile: PILES[readPileName(params, hash)], random: Seed.createRandom(hash), distortion: look.ink?.inkSkew });
   scene.setPaperColor(background.color);
   scene.build();
   const recording = new FallRecording(scene);
@@ -77,7 +81,7 @@ async function dropPile(hash, run) {
     }
   }
   scene.frameCubes(FRAMINGS[STANDARD_FRAMING]);
-  const drawing = scene.capture(WIDTH, HEIGHT);
+  const drawing = scene.capture(scene.pile.picture.width, scene.pile.picture.height);
   return { scene, recording, drawing, svg: new Artwork({ ...look, inkSeed: createInkSeed(hash) }).toSvg(drawing) };
 }
 
@@ -143,7 +147,7 @@ const start = (hash) => run(async (id) => {
     return;
   }
   pile = next;
-  renderer.setSize(WIDTH, HEIGHT, false);
+  setFormat(pile.scene.pile.picture);
   if (params.get("fall") !== "0") {
     node("status").textContent = "The cubes fall";
     await playFall(pile, id);

@@ -10,7 +10,6 @@ const SLOW_FACTOR = 2;
 // Difference between the lightest and the darkest tenth of the pixels, of 255.
 // Below it, the picture is practically one flat colour.
 const MIN_TONE_RANGE = 12;
-const PICTURE_SIZE = { width: 1600, height: 900 };
 
 const byId = (id) => document.getElementById(id);
 const pageParams = new URLSearchParams(window.location.search);
@@ -54,6 +53,7 @@ async function drawInFrame(hash) {
     return {
       svg: view.lastCamogliSvgMarkup,
       timings: view.camogliTimings,
+      size: { width: view.lastCamogliDrawing.width, height: view.lastCamogliDrawing.height },
       pieces: view.lastCamogliDrawing.faces.length,
       shadows: view.lastCamogliDrawing.shadows.length,
     };
@@ -63,18 +63,18 @@ async function drawInFrame(hash) {
 }
 
 // Turns the SVG into pixels: gives the time that takes and shows empty pictures.
-async function paint(svg) {
+async function paint(svg, { width, height }) {
   const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
   try {
     const startedAt = performance.now();
     const image = new Image();
     image.src = url;
     await image.decode();
-    const canvas = new OffscreenCanvas(PICTURE_SIZE.width, PICTURE_SIZE.height);
+    const canvas = new OffscreenCanvas(width, height);
     const context = canvas.getContext("2d", { willReadFrequently: true });
-    context.drawImage(image, 0, 0, PICTURE_SIZE.width, PICTURE_SIZE.height);
+    context.drawImage(image, 0, 0, width, height);
     // The middle half, without frame and margins.
-    const { data } = context.getImageData(PICTURE_SIZE.width / 4, PICTURE_SIZE.height / 4, PICTURE_SIZE.width / 2, PICTURE_SIZE.height / 2);
+    const { data } = context.getImageData(width / 4, height / 4, width / 2, height / 2);
     const time = performance.now() - startedAt;
     const tones = [];
     for (let index = 0; index < data.length; index += 4 * 37) {
@@ -93,7 +93,7 @@ async function measureHash(number, repeat) {
   const result = { number, hash, steps: {}, total: 0, problems: [], note: "" };
   try {
     const drawn = await drawInFrame(hash);
-    const painted = await paint(drawn.svg);
+    const painted = await paint(drawn.svg, drawn.size);
     result.steps = { ...drawn.timings.steps, painting: painted.time };
     result.total = STEPS.reduce((sum, step) => sum + (result.steps[step] || 0), 0);
     result.svg = drawn.svg;

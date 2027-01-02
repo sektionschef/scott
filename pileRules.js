@@ -1,6 +1,9 @@
-// What falls into the invisible box, and how the box stands. The token chooses one of the
-// entries. The same hash gives a different pile in each.
+// What falls into the invisible box, how the box stands, and the format of the picture. The
+// token chooses one of the entries. The same hash gives a different pile in each.
 //
+// - format: aspect ratio of the picture, as the trait names it
+// - picture: { width, height } of the drawing. Both pictures have the same height, so that
+//   strokes, paper and cubes have the same size in them
 // - count: number of cubes and blocks
 // - box: { width, depth, turn } in world units and radians. With `turn` 0, the walls run
 //   along the axes of the scene, and the camera looks at a corner of the box.
@@ -12,10 +15,10 @@ import { createMulberry32 } from "./drawingUtils.js";
 const ACROSS_THE_PICTURE = 0.71;
 
 export const PILES = {
-  // Only cubes, in the middle of the picture.
-  middle: { count: 30, box: { width: 4.8, depth: 4.8, turn: 0 }, blockShare: 0 },
-  // Cubes and blocks over the whole width of the picture.
-  wide: { count: 30, box: { width: 7.4, depth: 3.6, turn: ACROSS_THE_PICTURE }, blockShare: 0.35 },
+  // Only cubes, in a square picture.
+  middle: { format: "1:1", picture: { width: 900, height: 900 }, count: 30, box: { width: 4.8, depth: 4.8, turn: 0 }, blockShare: 0 },
+  // Cubes and blocks over the whole width of a wide picture.
+  wide: { format: "16:9", picture: { width: 1600, height: 900 }, count: 30, box: { width: 7.4, depth: 3.6, turn: ACROSS_THE_PICTURE }, blockShare: 0.35 },
 };
 // The share of all tokens that get the wide pile.
 const WIDE_SHARE = 0.5;
