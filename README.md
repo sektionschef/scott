@@ -47,7 +47,7 @@ The studio advances physics in real time, so the same hash can settle slightly d
 - Release mode (`?release=1` or `window.CAMOGLI_RUNTIME_CONFIG = { releaseMode: true }`):
   - advances physics on a fixed 1/60 s step counter and spawns cubes by step count, so the settled layout depends only on the hash;
   - computes the whole pile and the drawing at once, in well under a second;
-  - then replays the fall (`fallRecording.js`) if the device has a graphics card, from the same point of view and in the same frame as the drawing, and shows the drawing at the end. Without a graphics card, or with `?liveView=0`, it shows the drawing right away and needs no WebGL. `?liveView=1` forces the replay. The SVG is the same in all cases;
+  - then replays the fall (`fallRecording.js`) if the device has a graphics card, from the same point of view and on the same paper and in the same frame as the drawing, and lets the drawing grow out of the model at the end (`drawingTransition.js`, about 6 seconds). Without a graphics card, or with `?liveView=0`, it shows the drawing right away and needs no WebGL. `?liveView=1` forces the replay. `?transition=cubes`, `light` or `spread` chooses the order in which the strokes appear, `none` shows the drawing at once. The SVG is the same in all cases;
   - skips recorded steps when the replay is slow;
   - lets an error during the final drawing reach the page as uncaught, because ABX then stores no image instead of a broken one;
   - renders and exports at a fixed 1600 x 900 with pixel ratio 1 and only scales the result for display, so the artwork does not depend on window size or screen density;
@@ -176,6 +176,8 @@ Every cube side gets one of five tone levels (`TONE_LEVELS` in `hatchingRules.js
 - `camogli-3d.js`: the application: animation loop, collector view, studio UI, exports and saved settings.
 - `scene.js`: the class `Scene` with the cubes, physics, camera and lights. `capture()` returns what the camera sees as a list of areas.
 - `fallRecording.js`: the fall of the cubes, step by step, for the replay in the collector view.
+- `drawingTransition.js`: the class `DrawingTransition`, which turns the model into the drawing at the end of the live view, and its standard timing (`STANDARD_TRANSITION`). It reads the finished SVG and never changes it.
+- `debugTransition.html`, `debugTransition.js`: plays the transition in every order, with sliders for its timing.
 - `framing.js`: where the camera has to stand so that the pile fills the picture, and the distances to choose from.
 - `debugFraming.html`, `debugFraming.js`: debug page for the framing.
 - `visibleSides.js`, `dropShadows.js`: which parts of the cube sides are visible and how far they are turned to the light, and where shadows fall.
@@ -212,8 +214,8 @@ Every cube side gets one of five tone levels (`TONE_LEVELS` in `hatchingRules.js
 
 ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this repo as a directory build: `abx deploy-code --code-dir <dir> --backend arweave` (or `ipfs` with a dedicated gateway). The resolver serves `index.html` with `window.abxTokenData` injected, so the vendored Three.js r164 and cannon-es work as they are.
 
-- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `hangingCubes.js`, `fallRecording.js`, `framing.js`, `portableMath.js`, `timings.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `inkRules.js`, `inkHatching.js`, `inkStroke.js`, `surfaces.js`, `focus.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `polygon-clipping.umd.min.js` and `vendor/`.
-- Without a graphics card, as on the managed ABX renderer, the drawing is ready about 0.6 seconds after loading starts. The ABX capture waits for `abx.done()`, 10 seconds at most by default, so `render.captureDelay` can stay unset. A capture worker with a graphics card shows the live view, which can take up to 36 seconds; set `render.captureDelay` to `60000` for such a worker.
+- Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `hangingCubes.js`, `fallRecording.js`, `drawingTransition.js`, `framing.js`, `portableMath.js`, `timings.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `inkRules.js`, `inkHatching.js`, `inkStroke.js`, `surfaces.js`, `focus.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `polygon-clipping.umd.min.js` and `vendor/`.
+- Without a graphics card, as on the managed ABX renderer, the drawing is ready about 0.6 seconds after loading starts. The ABX capture waits for `abx.done()`, 10 seconds at most by default, so `render.captureDelay` can stay unset. A capture worker with a graphics card shows the live view, which can take up to 43 seconds; set `render.captureDelay` to `60000` for such a worker.
 - The page loads ES modules. If it is served in a sandbox without its own origin, the server must send `Access-Control-Allow-Origin`, otherwise nothing is drawn.
 - Set `render.aspectRatio` to `1.7778` (16:9) so stills are not letterboxed.
 - Traits: `Pile` (`Middle` or `Wide`), and `Cube Count`, which is always 30 unless the URL overrides it.

@@ -22,11 +22,12 @@ import {
   TONE_LEVELS,
 } from "./hatchingRules.js";
 import { inkToParams, readInkParams, readLookName } from "./inkRules.js";
+import { DrawingTransition, STANDARD_TRANSITION, TRANSITION_ORDERS } from "./drawingTransition.js";
 import { createMulberry32, sanitizeHexColor, sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
 import { FallRecording } from "./fallRecording.js";
 import { FRAMINGS, STANDARD_FRAMING } from "./framing.js";
 import { PILES, readPileName } from "./pileRules.js";
-import { DROP_DELAY_MS, FIXED_STEP_SECONDS, Scene, START_VIEW } from "./scene.js";
+import { DROP_DELAY_MS, FIXED_STEP_SECONDS, LIVE_EXPOSURE, Scene, START_VIEW } from "./scene.js";
 import { measure, readDurations } from "./timings.js";
 
 // The cubes have Seed.rand to themselves. Everything else that asks for random
@@ -162,6 +163,8 @@ function setUpLiveView() {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.LinearToneMapping;
+  renderer.toneMappingExposure = LIVE_EXPOSURE;
   liveCanvas.style.position = "relative";
   liveCanvas.style.zIndex = "1";
   container.appendChild(liveCanvas);
@@ -205,6 +208,8 @@ livePaperOverlaySvg.style.transform = "translate(-50%, -50%)";
 livePaperOverlaySvg.style.pointerEvents = "none";
 livePaperOverlaySvg.style.zIndex = "2";
 livePaperOverlaySvg.style.opacity = "1";
+// A layer of its own, so that the texture is not painted again with every picture below it.
+livePaperOverlaySvg.style.willChange = "transform";
 if (RELEASE_MODE) {
   // Scale with the canvas instead of using the fixed pixel size.
   livePaperOverlaySvg.style.width = "100%";
@@ -242,7 +247,7 @@ function renderLivePaperOverlay(frame = null) {
 }
 
 function applyCanvasFrame() {
-  if (studioActive || finalArtRendered || !renderer) return;
+  if (studioActive || finalArtRendered || isTurningIntoDrawing || !renderer) return;
   const frame = computeCanvasFrame();
   scene.camera.aspect = CANVAS_ASPECT;
   scene.camera.updateProjectionMatrix();
@@ -277,6 +282,9 @@ if (RELEASE_MODE) {
 const RELEASE_MAX_STEPS_PER_FRAME = 12;
 // Release mode: view of the finished drawing, known before the live view starts.
 let releaseView = null;
+// How the live view turns into the drawing; `transition` in the URL is one of the orders
+// in drawingTransition.js, or "none".
+const TRANSITION_ORDER = ["none", ...TRANSITION_ORDERS].find((name) => name === searchParams.get("transition")) ?? STANDARD_TRANSITION.order;
 const SIMULATION_SLICE_MS = 50;
 const SIMULATION_TIME_LIMIT_SECONDS = 18;
 const VIEW_STORAGE_KEY = "camogli3d.defaultView";
@@ -2075,6 +2083,8 @@ function downloadTextAsFile(text, filename, mimeType) {
 }
 
 let finalArtRendered = false;
+// Until the end of the transition, the live view belongs to it.
+let isTurningIntoDrawing = false;
 
 // Release mode: puts the finished drawing on the page and reports it as ready.
 function showReleaseArtwork({ drawing, svg, reason }) {
@@ -2098,13 +2108,14 @@ function showReleaseArtwork({ drawing, svg, reason }) {
       svgEl.style.display = "block";
       svgEl.setAttribute("preserveAspectRatio", "xMidYMid meet");
     }
-    container.innerHTML = "";
-    container.appendChild(host);
+    if (renderer) {
+      host.style.zIndex = "3";
+      container.appendChild(host);
+      removeLiveView(host);
+    } else {
+      container.replaceChildren(host);
+    }
   }
-  // Browsers allow only a few WebGL contexts at a time, and a gallery page can
-  // show many tokens.
-  renderer?.dispose();
-  renderer?.forceContextLoss();
 
   if (statusNode) {
     statusNode.innerHTML = `<strong>Final artwork ready</strong> - ${reason}; ${describeDrawing(drawing)}.`;
@@ -2113,6 +2124,18 @@ function showReleaseArtwork({ drawing, svg, reason }) {
   Seed.renderPreview();
 
   finalArtRendered = true;
+}
+
+// The live view stays below the drawing until the browser has painted it, because the
+// paper takes a moment and the page would be empty meanwhile.
+function removeLiveView(host) {
+  window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+    container.replaceChildren(host);
+    // Browsers allow only a few WebGL contexts at a time, and a gallery page can
+    // show many tokens.
+    renderer.dispose();
+    renderer.forceContextLoss();
+  }));
 }
 
 // Runs an export of the current view and reports a failure in the status line.
@@ -2253,10 +2276,38 @@ function finishRelease(reason, recording) {
       showReleaseArtwork(artwork);
     }
   };
-  if (recording) {
-    playRecording(recording, showResult);
-  } else {
+  if (!recording) {
     showResult();
+    return;
+  }
+  playRecording(recording, () => {
+    if (artwork && TRANSITION_ORDER !== "none") {
+      turnIntoDrawing(artwork).then(showResult);
+    } else {
+      showResult();
+    }
+  });
+}
+
+// Lets the drawing grow out of the live view. Without the transition, the page is still
+// complete, so an error here only leaves it out.
+async function turnIntoDrawing({ drawing, svg }) {
+  const transition = new DrawingTransition({
+    renderer,
+    scene,
+    drawing,
+    svg,
+    paperColor: new Background(DEFAULT_LOOK.paper).color,
+    settings: { order: TRANSITION_ORDER },
+  });
+  isTurningIntoDrawing = true;
+  try {
+    await transition.prepare();
+    await transition.play();
+  } catch (error) {
+    console.warn("The drawing appears without a transition.", error);
+  } finally {
+    transition.dispose();
   }
 }
 

@@ -51,6 +51,10 @@ const TIME_LIMIT_SECONDS = 18;
 const EXTRA_SECONDS = 6;
 const MAX_EXTRA_ROUNDS = 3;
 
+// Exposure of the live view at which the lit floor has exactly the colour of the paper.
+// Without it, the floor is overexposed and whiter than the paper of the drawing.
+export const LIVE_EXPOSURE = 0.712;
+
 export class Scene {
   // `distortion` is how much the cubes differ from perfect ones; see createCubeShape().
   // `pile` is one of the entries of pileRules.js.
@@ -115,6 +119,8 @@ export class Scene {
   // Colours of the live 3D view; the drawing takes its colours from Artwork.
   setPaperColor(color) {
     const base = new THREE.Color(color);
+    // The floor ends within the picture, so what lies behind it has the same colour.
+    this.scene.background.copy(base);
     this.materials.ground.color.copy(base);
     this.materials.wall.color.copy(base);
     this.materials.cube.color.copy(base);
