@@ -109,13 +109,14 @@ The hatching is one of the looks in `INK_LOOKS` (`inkRules.js`); `STANDARD_LOOK`
 | `layers-distorted` | `layers` with distorted cubes (`inkSkew`) |
 | `deep-shadows` | `layers-distorted` with darker shadows that follow the tone of the side below them (`inkShadowStep`) |
 | `three-tones` | `deep-shadows` with three tones instead of five: an almost empty, a medium and a dark side (`inkTones`) |
-| `wobbly` (standard) | `three-tones` with lines that leave their way by about half a pixel (`inkWobble`) |
+| `wobbly` | `three-tones` with lines that leave their way by about half a pixel (`inkWobble`) |
+| `diagonals` (standard) | `wobbly` with strokes along the longer diagonal of every side (`inkCourse`) |
 | `focus` | `hand-open-blue` with a focal point: fine strokes and strong contrast there, looser and more open strokes further out (`inkFocus`) |
 | `layers-focus` | `layers` and `focus` together |
 | `classic` | the earlier hatching of `hatching.js`, with flat dark shadows |
 
-- The strokes of a side run parallel to one of its edges, in perspective (`surfaces.js`). The visible sides of a cube always have three different directions.
-- `?inkCourse=NAME` gives the strokes of the sides another way, from the real shape of each side (`createCourse` in `inkHatching.js`): `edges` from one real edge to the opposite one, `diagonal` parallel to the diagonal that leads to the corner nearest to the viewer, `long` along the longer diagonal in the picture, `fan` out of the nearest corner. The standard is `edge`, which keeps to the perfect cube. Drop shadows do not change.
+- In all looks but `diagonals`, the strokes of a side run parallel to one of its edges, in perspective (`surfaces.js`), and the visible sides of a cube always have three different directions.
+- `?inkCourse=NAME` gives the strokes of the sides another way, from the real shape of each side (`createCourse` in `inkHatching.js`): `edges` from one real edge to the opposite one, `diagonal` parallel to the diagonal that leads to the corner nearest to the viewer, `long` (standard) along the longer diagonal in the picture, `fan` out of the nearest corner. `edge` keeps to an edge of the perfect cube. Drop shadows do not change.
 - Only the darkest level has a crossing layer (`cross`), and `dashes` has none at all. In `layers`, the levels 2 to 4 have one and the darkest two; each further layer covers less of the light end of a side.
 - `inkSkew` shifts and tilts the sides of every cube a little (`createCubeShape` in `sceneGeometry.js`), so that the corners move and the edges stay straight. Physics, 3D view, light and shadows all use this shape, so another value gives another pile. The shapes follow from the hash. Only the direction and the distance of the strokes keep to a perfect cube, and the strokes end at the real edges.
 - The focal point (`focus.js`) is the cube that shows large sides with strong contrast near the middle of the picture. It depends only on the pile, so every hash has its own.

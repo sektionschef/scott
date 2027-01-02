@@ -87,7 +87,7 @@ const THREE_TONES = {
 };
 const THREE_TONES_LOOK = { ...LAYERS_DISTORTED, ...DEEP_SHADOWS, ...THREE_TONES };
 // The lines leave their way by about half a pixel, like those of a calm hand.
-const WOBBLE = { inkWobble: 0.6 };
+const WOBBLY_LOOK = { ...THREE_TONES_LOOK, inkWobble: 0.6 };
 const FOCUS = { inkFocus: 0.8 };
 // What `inkFocus` changes at its largest value, in the focus and far away from it: factors
 // for the distance of the strokes, the tone, the outline and the unsteadiness of the hand,
@@ -111,7 +111,7 @@ export const INK_COURSES = ["edge", "edges", "diagonal", "long", "fan"];
 
 export const CLASSIC_LOOK = "classic";
 // The look of the artwork when the URL names none.
-export const STANDARD_LOOK = "wobbly";
+export const STANDARD_LOOK = "diagonals";
 
 export const INK_LOOKS = {
   lines: { title: "Lines", values: LINE_VALUES },
@@ -126,7 +126,8 @@ export const INK_LOOKS = {
   "layers-distorted": { title: "Tones in layers, distorted cubes", values: LAYERS_DISTORTED },
   "deep-shadows": { title: "Darker shadows", values: { ...LAYERS_DISTORTED, ...DEEP_SHADOWS } },
   "three-tones": { title: "Three tones and darker shadows", values: THREE_TONES_LOOK },
-  wobbly: { title: "Three tones with slightly wobbly lines", values: { ...THREE_TONES_LOOK, ...WOBBLE } },
+  wobbly: { title: "Three tones with slightly wobbly lines", values: WOBBLY_LOOK },
+  diagonals: { title: "Wobbly lines along the longer diagonals", values: { ...WOBBLY_LOOK, inkCourse: "long" } },
   focus: { title: "Focal point", values: { ...HAND_OPEN_BLUE, ...FOCUS } },
   "layers-focus": { title: "Layers and focal point", values: { ...HAND_OPEN_BLUE, ...LAYERS, ...FOCUS } },
   dashes: {
