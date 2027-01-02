@@ -137,12 +137,15 @@ Two values of the ink looks make the strokes less mechanical. The standard look 
 
 | Name | Effect |
 |---|---|
-| `none` (standard) | nothing |
+| `none` | nothing |
 | `drips` | tiny drips below the lower edges of dark sides and shadows (`inkDrips.js`) |
+| `warm` (standard) | thin ink turns to sepia in places, thick ink stays black |
+| `cool` | the same towards indigo |
+| `subtle-separated`, `subtle-colours` | half the strength of the next two |
 | `separated` | thin ink separates into blue and rust, thick ink stays black |
 | `colours` | the same with teal, violet, red and ochre |
 
-The colours are one SVG filter over the whole drawing, because a filter for every stroke would be far too slow.
+The classic hatching and the grayscale export have no effect. The colours are one SVG filter over the whole drawing, because a filter for every stroke would be far too slow.
 
 ## Tuning the strokes
 

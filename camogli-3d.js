@@ -23,7 +23,7 @@ import {
 } from "./hatchingRules.js";
 import { inkToParams, readInkParams, readLookName } from "./inkRules.js";
 import { DrawingTransition, STANDARD_TRANSITION, TRANSITION_ORDERS } from "./drawingTransition.js";
-import { createInkSeed, readInkEffectName } from "./inkEffects.js";
+import { createInkSeed, NO_INK_EFFECT, readInkEffectName } from "./inkEffects.js";
 import { createMulberry32, sanitizeHexColor, sanitizeIntegerSeed, sanitizeSvgColor } from "./drawingUtils.js";
 import { FallRecording } from "./fallRecording.js";
 import { FRAMINGS, STANDARD_FRAMING } from "./framing.js";
@@ -2189,7 +2189,7 @@ function exportSceneToSvgNoShadows() {
 
 function exportGrayscaleSceneToSvg() {
   runSceneExport((drawing) => {
-    const artwork = new Artwork({ ...DEFAULT_LOOK, faceStyle: "flat", shadowStyle: selectedShadowStyle() });
+    const artwork = new Artwork({ ...DEFAULT_LOOK, inkEffect: NO_INK_EFFECT, faceStyle: "flat", shadowStyle: selectedShadowStyle() });
     downloadTextAsFile(artwork.toSvg(drawing), exportFilename("camogli-cubes-grayscale"), "image/svg+xml;charset=utf-8");
     updateStatus("SVG exported", `${describeDrawing(drawing)}.`);
   });

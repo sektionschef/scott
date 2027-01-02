@@ -15,17 +15,24 @@ import { createDripsOnEdge } from "./inkDrips.js";
 // - dripLength: length of a long drip in pixels
 const NO_EFFECT = { colours: [], colourAmount: 0, drips: 0, dripLength: 0 };
 
-// Blue, violet-black, black, sepia, rust: a black ink on wet blotting paper.
+// What a black ink can be mixed from. The black in the middle leaves most of the lines black.
 const SEPARATED_BLACK = ["#1565a8", "#1d3a7a", "#08080c", "#08080c", "#6e3413", "#b4561a"];
 const MANY_COLOURS = ["#0a7d84", "#1c3f96", "#571a72", "#a81f4f", "#b8660f"];
+const WARM_BLACK = ["#08080a", "#1c0e08", "#4a2a14", "#7a4a22"];
+const COOL_BLACK = ["#08080a", "#0c1430", "#1f2f6b", "#4a3f8f"];
+const SUBTLE_AMOUNT = 0.5;
 
 export const NO_INK_EFFECT = "none";
 // The effect of the artwork when the URL names none.
-export const STANDARD_INK_EFFECT = NO_INK_EFFECT;
+export const STANDARD_INK_EFFECT = "warm";
 
 export const INK_EFFECTS = {
   none: { title: "Plain ink", values: NO_EFFECT },
   drips: { title: "Tiny drips", values: { ...NO_EFFECT, drips: 1.6, dripLength: 15 } },
+  "subtle-separated": { title: "Separated black, subtle", values: { ...NO_EFFECT, colours: SEPARATED_BLACK, colourAmount: SUBTLE_AMOUNT } },
+  warm: { title: "Warm black", values: { ...NO_EFFECT, colours: WARM_BLACK, colourAmount: 0.8 } },
+  cool: { title: "Cool black", values: { ...NO_EFFECT, colours: COOL_BLACK, colourAmount: 0.8 } },
+  "subtle-colours": { title: "Many colours, subtle", values: { ...NO_EFFECT, colours: MANY_COLOURS, colourAmount: SUBTLE_AMOUNT } },
   separated: { title: "Separated black", values: { ...NO_EFFECT, colours: SEPARATED_BLACK, colourAmount: 1 } },
   colours: { title: "Many colours", values: { ...NO_EFFECT, colours: MANY_COLOURS, colourAmount: 1 } },
 };

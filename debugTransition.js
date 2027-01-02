@@ -10,6 +10,7 @@ import { Background } from "./background.js";
 import { DrawingTransition, STANDARD_TRANSITION } from "./drawingTransition.js";
 import { FallRecording } from "./fallRecording.js";
 import { FRAMINGS, STANDARD_FRAMING } from "./framing.js";
+import { createInkSeed } from "./inkEffects.js";
 import { createInkValues, STANDARD_LOOK } from "./inkRules.js";
 import { PILES, readPileName } from "./pileRules.js";
 import { FIXED_STEP_SECONDS, LIVE_EXPOSURE, Scene } from "./scene.js";
@@ -77,7 +78,7 @@ async function dropPile(hash, run) {
   }
   scene.frameCubes(FRAMINGS[STANDARD_FRAMING]);
   const drawing = scene.capture(WIDTH, HEIGHT);
-  return { scene, recording, drawing, svg: new Artwork(look).toSvg(drawing) };
+  return { scene, recording, drawing, svg: new Artwork({ ...look, inkSeed: createInkSeed(hash) }).toSvg(drawing) };
 }
 
 async function playFall({ scene, recording }, run) {
