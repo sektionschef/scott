@@ -13,8 +13,6 @@ import { createInkValues, STANDARD_LOOK } from "./inkRules.js";
 import { PILES, readPileName } from "./pileRules.js";
 import { Scene, START_VIEW } from "./scene.js";
 
-const WIDTH = 1600;
-const HEIGHT = 900;
 const STANDARD_SKEW = createInkValues(STANDARD_LOOK)?.inkSkew;
 const OLD_VIEW = "old view";
 
@@ -30,7 +28,7 @@ async function testHash(index) {
 }
 
 function settlePile(hash) {
-  const scene = new Scene({ pile: PILES[readPileName(params, hash)], aspect: WIDTH / HEIGHT, random: Seed.createRandom(hash), distortion: STANDARD_SKEW });
+  const scene = new Scene({ pile: PILES[readPileName(params, hash)], random: Seed.createRandom(hash), distortion: STANDARD_SKEW });
   scene.build();
   let isFinished = false;
   while (!isFinished) {
@@ -56,28 +54,28 @@ function boundsOf(areas) {
 }
 
 // Distance to the inner edge of the white frame; negative where the pile runs out.
-function marginsOf({ left, right, top, bottom }) {
+function marginsOf({ left, right, top, bottom }, { width, height }) {
   return {
     left: Math.round(left - FRAME_WIDTH_PX),
-    right: Math.round(WIDTH - FRAME_WIDTH_PX - right),
+    right: Math.round(width - FRAME_WIDTH_PX - right),
     top: Math.round(top - FRAME_WIDTH_PX),
-    bottom: Math.round(HEIGHT - FRAME_WIDTH_PX - bottom),
+    bottom: Math.round(height - FRAME_WIDTH_PX - bottom),
   };
 }
 
-function guidesSvg(cubes, all, margins) {
+function guidesSvg(cubes, all, margins, { width, height }) {
   const rect = ({ left, right, top, bottom }, color, extra = "") => (
     `<rect x="${left}" y="${top}" width="${right - left}" height="${bottom - top}" fill="none" stroke="${color}" stroke-width="4" ${extra}/>`
   );
-  const inner = { left: FRAME_WIDTH_PX, right: WIDTH - FRAME_WIDTH_PX, top: FRAME_WIDTH_PX, bottom: HEIGHT - FRAME_WIDTH_PX };
-  const clampX = (x) => Math.min(WIDTH - 90, Math.max(90, x));
-  const clampY = (y) => Math.min(HEIGHT - 60, Math.max(75, y));
+  const inner = { left: FRAME_WIDTH_PX, right: width - FRAME_WIDTH_PX, top: FRAME_WIDTH_PX, bottom: height - FRAME_WIDTH_PX };
+  const clampX = (x) => Math.min(width - 90, Math.max(90, x));
+  const clampY = (y) => Math.min(height - 60, Math.max(75, y));
   const middle = { x: (all.left + all.right) / 2, y: (all.top + all.bottom) / 2 };
   const label = (x, y, text) => (
     `<text x="${clampX(x)}" y="${clampY(y)}" text-anchor="middle" font-family="sans-serif" font-size="34" font-weight="600" fill="#b8431f" stroke="#f5f1e8" stroke-width="8" paint-order="stroke">${text}</text>`
   );
   const line = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#b8431f" stroke-width="3" />`;
-  return `<svg viewBox="0 0 ${WIDTH} ${HEIGHT}">`
+  return `<svg viewBox="0 0 ${width} ${height}">`
     + rect(inner, "#7d5f3e")
     + rect(cubes, "#1a6fb0", 'stroke-dasharray="16 10"')
     + rect(all, "#b8431f", 'stroke-dasharray="16 10"')
@@ -92,12 +90,13 @@ function guidesSvg(cubes, all, margins) {
 
 function buildFigure(scene, framing, { hatched, guides }) {
   setView(scene, framing);
-  const drawing = scene.capture(WIDTH, HEIGHT);
+  const { picture } = scene.pile;
+  const drawing = scene.capture(picture.width, picture.height);
   const cubes = boundsOf(drawing.faces);
   const all = boundsOf([...drawing.faces, ...drawing.shadows]);
-  const margins = marginsOf(all);
+  const margins = marginsOf(all, picture);
   const isCropped = Object.values(margins).some((margin) => margin < 0);
-  const share = Math.round(((all.bottom - all.top) / HEIGHT) * 100);
+  const share = Math.round(((all.bottom - all.top) / picture.height) * 100);
 
   // As an image, every drawing keeps the ids of its filters to itself.
   const svg = new Artwork({ faceStyle: hatched ? "hatched" : "flat" }).toSvg(drawing);
@@ -106,7 +105,7 @@ function buildFigure(scene, framing, { hatched, guides }) {
     + `<figcaption><strong>${framing}</strong>${framing === STANDARD_FRAMING ? " (standard)" : ""}: ${share} % of the height`
     + `${isCropped ? ', <span class="warning">runs out of the picture</span>' : ""}</figcaption>`;
   if (guides) {
-    figure.firstChild.insertAdjacentHTML("beforeend", guidesSvg(cubes, all, margins));
+    figure.firstChild.insertAdjacentHTML("beforeend", guidesSvg(cubes, all, margins, picture));
   }
   figure.dataset.framing = framing;
   figure.dataset.margins = JSON.stringify(margins);

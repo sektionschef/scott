@@ -23,8 +23,9 @@ export const TRANSITION_ORDERS = ["cubes", "light", "spread"];
 // - fadeSeconds: how long the shading needs to recede at one place
 export const STANDARD_TRANSITION = { order: "cubes", seconds: 6, overlap: 0.35, strokeSeconds: 0.45, fadeSeconds: 1.6 };
 
-// The ink is painted at the size of the screen, within these limits.
-const INK_WIDTH = { min: 1600, max: 2400 };
+// The ink is painted at the size of the screen, within these limits. 1 is the size of the
+// drawing.
+const INK_SCALE = { min: 1, max: 1.5 };
 // The map also covers the soft borders of the strokes.
 const MAP_MARGIN_PX = 1.6;
 // How irregular the front of the order "spread" is, as a share of its way.
@@ -44,6 +45,7 @@ const FRAGMENT_SHADER = `
   uniform sampler2D ink;
   uniform sampler2D timeMap;
   uniform vec3 paper;
+  uniform vec2 size;
   uniform float time;
   uniform float fade;
   varying vec2 place;
@@ -63,7 +65,7 @@ const FRAGMENT_SHADER = `
 
   void main() {
     vec2 times = texture2D(timeMap, place).rg;
-    vec2 point = place * vec2(16.0, 9.0);
+    vec2 point = place * size / 100.0;
     float patches = 0.4 * noise(point * 3.0) + 0.3 * noise(point * 14.0) + 0.3 * noise(point * 60.0);
     // The shading recedes in patches, and is gone everywhere at the end.
     float leavesAt = min(times.g + (patches - 0.5) * fade, 1.0 - fade);
@@ -95,6 +97,7 @@ export class DrawingTransition {
       ink: { value: createTexture(ink) },
       timeMap: { value: createTexture(this.paintTimeMap()) },
       paper: { value: new THREE.Vector3(...[1, 3, 5].map((start) => parseInt(this.paperColor.slice(start, start + 2), 16) / 255)) },
+      size: { value: new THREE.Vector2(this.drawing.width, this.drawing.height) },
       time: { value: 0 },
       fade: { value: this.fadeShare },
     };
@@ -169,9 +172,11 @@ export class DrawingTransition {
   async paintInk() {
     const svg = this.svg.cloneNode(true);
     svg.querySelector("#paperTexture")?.remove();
-    const screenWidth = this.renderer.domElement.clientWidth * (window.devicePixelRatio || 1);
-    const width = Math.round(Math.min(INK_WIDTH.max, Math.max(INK_WIDTH.min, screenWidth)));
-    const height = Math.round((width * this.drawing.height) / this.drawing.width);
+    const { clientWidth, clientHeight } = this.renderer.domElement;
+    const fit = Math.min(clientWidth / this.drawing.width, clientHeight / this.drawing.height);
+    const scale = Math.min(INK_SCALE.max, Math.max(INK_SCALE.min, fit * (window.devicePixelRatio || 1)));
+    const width = Math.round(this.drawing.width * scale);
+    const height = Math.round(this.drawing.height * scale);
     svg.setAttribute("width", String(width));
     svg.setAttribute("height", String(height));
     const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" }));

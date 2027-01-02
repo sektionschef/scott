@@ -58,14 +58,14 @@ export const LIVE_EXPOSURE = 0.712;
 export class Scene {
   // `distortion` is how much the cubes differ from perfect ones; see createCubeShape().
   // `pile` is one of the entries of pileRules.js.
-  constructor({ pile, cubeCount = pile.count, aspect, random, distortion = 0 }) {
+  constructor({ pile, cubeCount = pile.count, random, distortion = 0 }) {
     this.random = random;
     this.distortion = distortion;
     this.pile = pile;
     this.cubeCount = cubeCount;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xffffff);
-    this.camera = new THREE.PerspectiveCamera(42, aspect, 0.1, 120);
+    this.camera = new THREE.PerspectiveCamera(42, pile.picture.width / pile.picture.height, 0.1, 120);
     this.camera.position.copy(START_VIEW.camera);
     this.lights = createLights();
     this.scene.add(...Object.values(this.lights));

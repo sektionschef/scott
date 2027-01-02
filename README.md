@@ -50,7 +50,7 @@ The studio advances physics in real time, so the same hash can settle slightly d
   - then replays the fall (`fallRecording.js`) if the device has a graphics card, from the same point of view and on the same paper and in the same frame as the drawing, and lets the drawing grow out of the model at the end (`drawingTransition.js`, about 6 seconds). Without a graphics card, or with `?liveView=0`, it shows the drawing right away and needs no WebGL. `?liveView=1` forces the replay. `?transition=cubes`, `light` or `spread` chooses the order in which the strokes appear, `none` shows the drawing at once. The SVG is the same in all cases;
   - skips recorded steps when the replay is slow;
   - lets an error during the final drawing reach the page as uncaught, because ABX then stores no image instead of a broken one;
-  - renders and exports at a fixed 1600 x 900 with pixel ratio 1 and only scales the result for display, so the artwork does not depend on window size or screen density;
+  - renders and exports at the fixed size of the format, 900 x 900 or 1600 x 900, with pixel ratio 1 and only scales the result for display, so the artwork does not depend on window size or screen density;
   - disables the orbit controls, so dragging the live view cannot change the composition;
   - ignores studio presets saved in localStorage;
   - checks the settled pile for cubes that hang in the air because they stick to the invisible walls (`hangingCubes.js`, about 4 % of all hashes). In such a pile the walls lose their friction and the cubes get up to 6 more seconds to settle, at most three times;
@@ -58,14 +58,16 @@ The studio advances physics in real time, so the same hash can settle slightly d
   - draws the artwork with the same class as the studio (`Artwork` in `artwork.js`), so the collector view and the studio's "Sketch" tab show the same look.
 - `?cubeCount=` (6 to 80, default from the pile, see below) overrides the cube count in release mode.
 
-## Pile
+## Pile and format
 
-The token decides which of two piles it gets, half of the tokens each (`WIDE_SHARE` in `pileRules.js`, where `PILES` holds the values of both). `?pile=` forces one of them in the collector view, the studio and the debug pages. The same hash gives a different pile in each. The choice has its own random number from the hash (`choosePile`), so it does not change how the pieces fall.
+The token decides which of two piles it gets, and with it the format of the picture, half of the tokens each (`WIDE_SHARE` in `pileRules.js`, where `PILES` holds the values of both). `?pile=` forces one of them in the collector view, the studio and the debug pages. The same hash gives a different pile in each. The choice has its own random number from the hash (`choosePile`), so it does not change how the pieces fall.
 
-| Parameter | Pile |
-|---|---|
-| `?pile=middle` | 30 cubes in the middle of the picture. They fall into a square box that shows the camera a corner |
-| `?pile=wide` | 30 pieces over the whole 16:9 picture, about a third of them blocks with unequal edges (`blockShare`) and the rest cubes. The box is wide and turned, so that it runs from left to right in the picture |
+| Parameter | Format | Pile |
+|---|---|---|
+| `?pile=middle` | 1:1, 900 x 900 | 30 cubes. They fall into a square box that shows the camera a corner |
+| `?pile=wide` | 16:9, 1600 x 900 | 30 pieces over the whole width, about a third of them blocks with unequal edges (`blockShare`) and the rest cubes. The box is wide and turned, so that it runs from left to right in the picture |
+
+Both pictures have the same height, so strokes, paper, frame and cubes have the same size in them. Where the window has another aspect ratio, the colour of the frame fills the rest. The paper has the same density of fibres in every size, and the square shows the left part of the clouds of the wide sheet.
 
 A block has the volume of the cube it replaces. Which cubes become blocks, and their proportions, follow from the hash (`isBlock` and `createBlockSize` in `sceneGeometry.js`) without a call of `Seed.rand`. `inkSkew` distorts blocks like cubes.
 
@@ -242,8 +244,8 @@ ABX (Art Blocks' open publishing toolkit, https://docs.abx.io) can publish this 
 - Upload only the runtime files: `index.html`, `favicon.ico`, `seed.js`, `camogli-3d.js`, `scene.js`, `hangingCubes.js`, `fallRecording.js`, `drawingTransition.js`, `inkEffects.js`, `inkDrips.js`, `framing.js`, `portableMath.js`, `timings.js`, `visibleSides.js`, `dropShadows.js`, `sceneGeometry.js`, `clipping.js`, `artwork.js`, `background.js`, `area.js`, `hatching.js`, `hatchingRules.js`, `stroke.js`, `inkRules.js`, `inkHatching.js`, `inkStroke.js`, `surfaces.js`, `focus.js`, `polygon.js`, `drawingUtils.js`, `gaussian.js`, `utilsSVG.js`, `polygon-clipping.umd.min.js` and `vendor/`.
 - Without a graphics card, as on the managed ABX renderer, the drawing is ready about 0.6 seconds after loading starts. The ABX capture waits for `abx.done()`, 10 seconds at most by default, so `render.captureDelay` can stay unset. A capture worker with a graphics card shows the live view, which can take up to 43 seconds; set `render.captureDelay` to `60000` for such a worker.
 - The page loads ES modules. If it is served in a sandbox without its own origin, the server must send `Access-Control-Allow-Origin`, otherwise nothing is drawn.
-- Set `render.aspectRatio` to `1.7778` (16:9) so stills are not letterboxed.
-- Traits: `Pile` (`Middle` or `Wide`), and `Cube Count`, which is always 30 unless the URL overrides it.
+- ABX has one `render.aspectRatio` for the whole project, not one per token. Leave it at `1`, its default: squares then fill their stored still, and wide pictures have the full width with the colour of the frame above and below. With `1.7778`, the squares would be stored at little more than half the width, and square gallery tiles could crop the wide ones. Stills in the exact format of every token have to be rendered by yourself and published through `POST /v1/effect-artifacts`. The live view always shows the exact format.
+- Traits: `Format` (`1:1` or `16:9`), and `Cube Count`, which is always 30 unless the URL overrides it.
 
 ## Known gaps
 
